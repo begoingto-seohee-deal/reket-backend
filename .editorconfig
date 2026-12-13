@@ -1,0 +1,21 @@
+# https://editorconfig.org
+# IntelliJ, VS Code 등 에디터가 이 설정을 따른다. 공통 파일이므로 변경 시 팀원과 합의한다.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{yml,yaml,json}]
+indent_size = 2
+
+[*.md]
+# 마크다운은 줄 끝 공백 2칸이 줄바꿈 의미를 가질 수 있다
+trim_trailing_whitespace = false
+
+[*.bat]
+end_of_line = crlf

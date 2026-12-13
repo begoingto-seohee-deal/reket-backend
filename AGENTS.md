@@ -75,6 +75,7 @@ docker compose -f docker-compose-dev.yml up -d   # 로컬 MySQL, Redis
 13. MyBatis SQL 파라미터는 기본적으로 #{}를 사용한다.
 14. 민감정보를 소스 코드에 하드코딩하지 않는다.
 15. `LocalDateTime.now()`를 직접 호출하지 않고 주입받은 `Clock`을 사용한다.
+16. 코드 포맷은 루트의 `.editorconfig`를 따른다 (4칸 스페이스, yml 2칸, LF, 파일 끝 개행).
 
 세부 규칙은 `agents/backend-convention.md`를 따른다.
 
