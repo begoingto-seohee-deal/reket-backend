@@ -5,9 +5,20 @@
 
 <mapper namespace="com.goingon.reketbackend.domain.user.mapper.UserMapper">
 
+    <sql id="userColumns">
+        user_id,
+        email,
+        password,
+        name,
+        phone_number,
+        is_deleted,
+        created_at,
+        updated_at
+    </sql>
+
     <select id="findById"
             resultType="User">
-        SELECT *
+        SELECT <include refid="userColumns"/>
         FROM users
         WHERE user_id = #{userId}
         AND is_deleted = FALSE
@@ -15,7 +26,7 @@
 
     <select id="findByEmail"
             resultType="User">
-        SELECT *
+        SELECT <include refid="userColumns"/>
         FROM users
         WHERE email = #{email}
         AND is_deleted = FALSE
