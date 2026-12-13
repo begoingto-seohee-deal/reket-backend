@@ -1,0 +1,12 @@
+package com.goingon.reketbackend.global.exception;
+
+import org.springframework.http.HttpStatus;
+
+public interface ErrorCode {
+
+    String getCode();
+
+    String getMessage();
+
+    HttpStatus getHttpStatus();
+}

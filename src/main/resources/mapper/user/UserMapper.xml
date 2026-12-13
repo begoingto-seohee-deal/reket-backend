@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.goingon.reketbackend.domain.user.mapper.UserMapper">
+
+    <select id="findById"
+            resultType="User">
+        SELECT *
+        FROM users
+        WHERE user_id = #{userId}
+        AND is_deleted = FALSE
+    </select>
+
+    <select id="findByEmail"
+            resultType="User">
+        SELECT *
+        FROM users
+        WHERE email = #{email}
+        AND is_deleted = FALSE
+    </select>
+
+    <insert id="insert"
+            useGeneratedKeys="true"
+            keyProperty="userId"
+            keyColumn="user_id">
+        INSERT INTO users (
+            email,
+            password,
+            name,
+            phone_number
+        )
+        VALUES (
+            #{email},
+            #{password},
+            #{name},
+            #{phoneNumber}
+        )
+    </insert>
+
+</mapper>

@@ -1,0 +1,26 @@
+spring:
+  application:
+    name: reket-backend
+
+  profiles:
+    default: dev
+
+  sql:
+    init:
+      mode: never
+
+  jackson:
+    time-zone: Asia/Seoul
+
+mybatis:
+  mapper-locations: classpath:mapper/**/*.xml
+  type-aliases-package: com.goingon.reketbackend.domain.*.entity
+  configuration:
+    map-underscore-to-camel-case: true
+
+server:
+  port: ${SERVER_PORT:8080}
+
+jwt:
+  secret: ${JWT_SECRET}
+  access-token-expiration: 3600000

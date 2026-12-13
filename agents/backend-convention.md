@@ -1,0 +1,60 @@
+# 백엔드 컨벤션
+
+## 구조
+- 기본 패키지: `com.goingon.reketbackend` (src/main/java/com/goingon/reketbackend)
+
+```
+com.goingon.reketbackend
+├── ReketBackendApplication.java     # JVM 기본 타임존 Asia/Seoul 설정
+├── domain
+│   └── {도메인}                      # user, category, store, event, product, inventory, quota, order, waitlist, allocation, notification
+│       ├── controller                # {Domain}Controller
+│       ├── service                   # {Domain}Service(인터페이스) + {Domain}ServiceImpl(구현체) 같은 패키지
+│       ├── mapper                    # {Domain}Mapper (@Mapper 인터페이스)
+│       ├── entity
+│       ├── dto/request
+│       ├── dto/response
+│       └── exception                 # {Domain}ErrorCode (enum implements ErrorCode)
+├── global
+│   ├── config                        # 공통 설정 (TimeConfig: Clock 빈 등)
+│   ├── exception                     # ErrorCode, CommonErrorCode, BusinessException, ErrorResponse, GlobalExceptionHandler
+│   ├── response                      # ApiResponse, PageResponse
+│   └── security                      # SecurityConfig, 인증/인가 실패 응답 처리, (JWT 구현 예정)
+└── application
+    └── facade                        # 다중 도메인 조율. 패키지만 있음, 사용은 합의 후
+```
+
+- Mapper XML: `src/main/resources/mapper/{도메인}/{Domain}Mapper.xml`. namespace는 `com.goingon.reketbackend.domain.{도메인}.mapper.{Domain}Mapper`.
+- 도메인 전용 scheduler/batch는 해당 도메인 하위에 둔다.
+- global은 domain을 import하지 않는다 (의존 방향: domain → global).
+- Java infra 패키지는 초기에는 사용하지 않는다. 레포지토리 루트 infra/mysql/init은 유지한다.
+
+## Java / Spring
+- Service 인터페이스와 ServiceImpl 분리. 구현체에 @Service, 생성자 주입(@RequiredArgsConstructor), final 필드 사용. 필드 @Autowired 금지.
+- 클래스 전체 @Setter, @Data 지양. Entity는 의미 있는 상태 변경 메서드 사용. MyBatis 생성 키/매핑에 필요한 제한적 setter 또는 생성자 매핑 허용.
+- DTO는 가급적 record, Request/Response 분리. Entity 직접 반환 및 비밀번호 해시 노출 금지.
+- Controller는 HTTP 처리와 검증, Service는 비즈니스 로직, Mapper는 SQL 접근. @Valid 사용.
+- REST /api/v1 기준, JSON camelCase, DB snake_case 및 복수형 테이블. 실제 API 명세 우선.
+- 비밀번호는 PasswordEncoder로 해싱. 요청의 사용자 ID를 인증 주체 대신 신뢰하지 않는다. 소유권 검증 필수.
+
+## 응답 / 예외
+- 성공: {"success":true,"data":...}; 생성 201, 일반 조회/수정 200. 본문 없는 응답 정책은 API 명세 합의.
+- 페이지 응답: content, page(1부터), size, totalElements, totalPages, hasNext. page>=1, size>=1 및 상한 검증.
+- 실패: {"success":false,"code":"USER_NOT_FOUND","message":"..."}.
+- ErrorCode 인터페이스: String getCode(), String getMessage(), HttpStatus getHttpStatus(). 도메인별 enum 구현, getCode()는 name().
+- 일반 비즈니스 실패는 BusinessException(ErrorCode). 개별 Exception은 별도 처리/복구가 필요한 경우에만 추가.
+- 공통 실패 코드는 CommonErrorCode(INVALID_INPUT, UNAUTHORIZED, FORBIDDEN, INTERNAL_SERVER_ERROR). @Valid 실패는 400 INVALID_INPUT, message는 "필드: 메시지"(첫 번째 필드 에러). 보안 필터 단계의 401/403은 global/security의 JsonAuthenticationEntryPoint/JsonAccessDeniedHandler가 같은 형식으로 응답.
+- GlobalExceptionHandler에서 상태 코드와 안전한 응답 처리. Validation, 인증/인가 필터 실패, 예상 외 예외도 동일 형식 유지(필터는 별도 handler 필요). 내부 SQL/stack trace 노출 금지.
+
+## MyBatis / 설정
+- @Mapper, 복수 파라미터 @Param 명시. XML namespace는 인터페이스 전체 경로, id는 메서드 이름.
+- 기본 #{param} 바인딩. ${}는 사용자 입력 금지, 불가피한 동적 식별자는 허용 목록 사용.
+- mapper-locations: classpath:mapper/**/*.xml, map-underscore-to-camel-case: true. 별칭 사용은 실제 설정 및 중복 여부 확인.
+- 목록 조회는 명시적 정렬과 안정적 보조 키. COUNT 조건과 목록 필터 일치.
+- schema 기준 infra/mysql/init/01-schema.sql. 변경 승인 후 초기 SQL과 기존 DB 변경 SQL 함께 관리. Flyway 미사용 초기 기준.
+- application.yml 공통, dev/prod 분리. dev는 로컬 Spring Boot + Docker MySQL/Redis. 비밀값은 환경변수 참조.
+
+## 시간
+- 모든 시각은 Asia/Seoul(KST) 기준. MySQL 서버(`--default-time-zone=+09:00`), JDBC(`serverTimezone=Asia/Seoul`), JVM(main의 TimeZone.setDefault, Gradle test/Docker의 user.timezone), Jackson(`spring.jackson.time-zone`)을 모두 일치시켜 두었다. 임의로 바꾸지 않는다.
+- 현재 시각은 `LocalDateTime.now()` 대신 주입받은 `Clock`(global/config/TimeConfig)으로 구한다: `LocalDateTime.now(clock)`. 테스트에서는 `Clock.fixed`로 대체한다.
+- 만료/마감 비교는 애플리케이션이 계산한 시각을 SQL 파라미터로 넘기는 방식을 기본으로 한다(DB `NOW()`와 혼용 지양).
