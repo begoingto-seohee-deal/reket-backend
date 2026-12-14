@@ -92,7 +92,7 @@ docker compose -f docker-compose-dev.yml up -d   # 로컬 MySQL, Redis
 
 - main, dev 브랜치에서 직접 작업하지 않는다. (예외: 초기 뼈대 세팅 커밋)
 - 작업 브랜치는 `dev`에서 생성하고 `dev`로 PR한다. 형식은 `agents/git-convention.md`를 따른다.
-- 커밋 메시지에 Co-Authored-By 등 Agent 서명을 넣지 않는다.
+- 커밋 메시지, PR 제목·본문, 이슈, 리뷰 코멘트에 Co-Authored-By, "Generated with Claude Code" 등 Agent 서명을 넣지 않는다.
 - 사용자 승인 없이 commit, push, merge하지 않는다.
 - 다른 개발자의 변경 사항을 삭제하거나 되돌리지 않는다.
 
