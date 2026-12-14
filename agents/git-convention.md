@@ -43,3 +43,17 @@
 - 작업 시작 전 `dev` 브랜치를 최신화(`pull`)한 뒤 새 브랜치를 생성한다.
 - 작업 완료 후 `dev`으로 PR을 생성해 상대방 확인 후 Merge한다.
 - Merge가 완료된 작업 브랜치는 삭제한다.
+
+## 이슈
+
+- 이슈는 `.github/ISSUE_TEMPLATE/`의 템플릿(Feature, Bug)으로 작성한다.
+- 제목 형식: `[타입] 작업 내용` (타입은 커밋 유형의 대문자. 예: `[FEAT] 선착순 재고 임시 확보 API 구현`)
+- 담당자는 Assignees로 지정하고, 라벨은 커밋 유형에 맞춘다. (`feature`, `bug`, `refactor`, `chore`, `test`, `docs`)
+
+## PR
+
+- PR 본문은 `.github/pull_request_template.md`의 모든 항목을 채워 작성한다. 해당 없는 항목은 "해당 없음"으로 적는다.
+- 제목 형식: `타입: 제목` (커밋 메시지 형식과 동일. Squash merge 시 PR 제목이 커밋 메시지가 된다. 예: `feat: 대기 신청 API 구현`)
+- 관련 이슈가 있으면 `Closes #이슈번호`를 적는다.
+- Agent가 `gh` CLI로 이슈·PR을 만들 때는 템플릿이 자동 적용되지 않으므로, 템플릿 파일을 읽고 같은 구조로 본문을 작성한다.
+- 기본 병합 방식은 Squash and merge로 한다.
