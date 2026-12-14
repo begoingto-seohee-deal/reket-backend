@@ -19,12 +19,8 @@
 
 ## ⚠️ 영향 범위
 
-<!-- 변경이 있는 항목에 체크하고 내용을 작성해 주세요. -->
+<!-- DB 스키마(01-schema.sql, migration ALTER SQL), API 명세, 다른 담당자 도메인 또는 공통(global) 코드, 환경변수(.env.example) 등의 변경 여부 -->
 
-- [ ] DB 스키마 변경 (`01-schema.sql` 및 `infra/mysql/migration/` ALTER SQL 반영)
-- [ ] API 명세 변경
-- [ ] 다른 담당자 도메인 또는 공통(global) 코드 변경
-- [ ] 환경변수 변경 (`.env.example` 반영)
 - 
 
 ## 🧪 테스트
