@@ -84,13 +84,13 @@ class UserControllerTest {
     }
 
     @Test
-    @DisplayName("없는 사용자의 토큰이면 404 USER_NOT_FOUND를 반환한다")
+    @DisplayName("토큰의 사용자가 없으면 401 UNAUTHORIZED를 반환한다")
     void getMyInfoUnknownUser() throws Exception {
         String unknown = "Bearer " + jwtProvider.createAccessToken(Long.MAX_VALUE);
 
         mockMvc.perform(get(ME_URL).header(HttpHeaders.AUTHORIZATION, unknown))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
     }
 
     @Test
@@ -142,7 +142,7 @@ class UserControllerTest {
     }
 
     @Test
-    @DisplayName("없는 사용자의 토큰으로 수정하면 404 USER_NOT_FOUND를 반환한다")
+    @DisplayName("토큰의 사용자가 없으면 수정 시 401 UNAUTHORIZED를 반환한다")
     void updateMyInfoUnknownUser() throws Exception {
         String unknown = "Bearer " + jwtProvider.createAccessToken(Long.MAX_VALUE);
 
@@ -150,8 +150,8 @@ class UserControllerTest {
                         .header(HttpHeaders.AUTHORIZATION, unknown)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(updateBody("김철수", "010-9876-5432")))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
     }
 
     @ParameterizedTest(name = "{2}")

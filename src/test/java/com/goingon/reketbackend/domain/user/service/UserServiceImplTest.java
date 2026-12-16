@@ -9,6 +9,7 @@ import com.goingon.reketbackend.domain.user.entity.User;
 import com.goingon.reketbackend.domain.user.exception.UserErrorCode;
 import com.goingon.reketbackend.domain.user.mapper.UserMapper;
 import com.goingon.reketbackend.global.exception.BusinessException;
+import com.goingon.reketbackend.global.exception.CommonErrorCode;
 import com.goingon.reketbackend.global.security.jwt.JwtProvider;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -157,14 +158,14 @@ class UserServiceImplTest {
     }
 
     @Test
-    @DisplayName("없거나 탈퇴한 사용자면 내 정보 조회 시 USER_NOT_FOUND 예외가 발생한다")
+    @DisplayName("토큰의 사용자가 없거나 탈퇴했으면 내 정보 조회 시 UNAUTHORIZED 예외가 발생한다")
     void getMyInfoNotFound() {
         given(userMapper.findById(7L)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> userService.getMyInfo(7L))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
-                .isEqualTo(UserErrorCode.USER_NOT_FOUND);
+                .isEqualTo(CommonErrorCode.UNAUTHORIZED);
     }
 
     @Test
@@ -183,20 +184,20 @@ class UserServiceImplTest {
     }
 
     @Test
-    @DisplayName("없는 사용자면 내 정보 수정 시 USER_NOT_FOUND 예외가 발생하고 저장하지 않는다")
+    @DisplayName("토큰의 사용자가 없으면 내 정보 수정 시 UNAUTHORIZED 예외가 발생하고 저장하지 않는다")
     void updateMyInfoNotFound() {
         given(userMapper.findById(7L)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> userService.updateMyInfo(7L, new UpdateUserRequest("이후", "010-9999-9999")))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
-                .isEqualTo(UserErrorCode.USER_NOT_FOUND);
+                .isEqualTo(CommonErrorCode.UNAUTHORIZED);
 
         verify(userMapper, never()).updateProfile(any());
     }
 
     @Test
-    @DisplayName("조회 후 수정 사이에 탈퇴 처리되어 0건이 수정되면 USER_NOT_FOUND 예외가 발생한다")
+    @DisplayName("조회 후 수정 사이에 탈퇴 처리되어 0건이 수정되면 UNAUTHORIZED 예외가 발생한다")
     void updateMyInfoDeletedConcurrently() {
         User user = User.create("me@reket.com", "hashed", "이전", "010-0000-0000");
         given(userMapper.findById(7L)).willReturn(Optional.of(user));
@@ -205,6 +206,6 @@ class UserServiceImplTest {
         assertThatThrownBy(() -> userService.updateMyInfo(7L, new UpdateUserRequest("이후", "010-9999-9999")))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
-                .isEqualTo(UserErrorCode.USER_NOT_FOUND);
+                .isEqualTo(CommonErrorCode.UNAUTHORIZED);
     }
 }
