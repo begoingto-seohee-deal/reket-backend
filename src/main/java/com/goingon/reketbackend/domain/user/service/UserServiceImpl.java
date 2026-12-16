@@ -2,6 +2,7 @@ package com.goingon.reketbackend.domain.user.service;
 
 import com.goingon.reketbackend.domain.user.dto.request.LoginRequest;
 import com.goingon.reketbackend.domain.user.dto.request.SignUpRequest;
+import com.goingon.reketbackend.domain.user.dto.request.UpdateUserRequest;
 import com.goingon.reketbackend.domain.user.dto.response.LoginResponse;
 import com.goingon.reketbackend.domain.user.dto.response.UserResponse;
 import com.goingon.reketbackend.domain.user.entity.User;
@@ -64,5 +65,33 @@ public class UserServiceImpl implements UserService {
                 jwtProvider.createAccessToken(user.getUserId()),
                 jwtProvider.getAccessTokenExpirationSeconds()
         );
+    }
+
+    /**
+     * 필터는 DB를 조회하지 않으므로 탈퇴했거나 없는 사용자의 토큰도 여기까지 올 수 있다.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public UserResponse getMyInfo(Long userId) {
+        return UserResponse.from(findUser(userId));
+    }
+
+    @Override
+    @Transactional
+    public UserResponse updateMyInfo(Long userId, UpdateUserRequest request) {
+        User user = findUser(userId);
+        user.updateProfile(request.name(), request.phoneNumber());
+
+        if (userMapper.updateProfile(user) == 0) {
+            // 조회 후 수정 사이에 탈퇴 처리된 경우
+            throw new BusinessException(UserErrorCode.USER_NOT_FOUND);
+        }
+
+        return UserResponse.from(user);
+    }
+
+    private User findUser(Long userId) {
+        return userMapper.findById(userId)
+                .orElseThrow(() -> new BusinessException(UserErrorCode.USER_NOT_FOUND));
     }
 }
