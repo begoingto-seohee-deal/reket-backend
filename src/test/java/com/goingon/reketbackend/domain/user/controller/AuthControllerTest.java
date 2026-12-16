@@ -106,4 +106,21 @@ class AuthControllerTest {
 
         assertThat(userMapper.findByEmail(email)).isEmpty();
     }
+
+    @ParameterizedTest(name = "{0}")
+    @DisplayName("요청 본문을 읽을 수 없으면 400 INVALID_INPUT을 공통 에러 형식으로 반환한다")
+    @CsvSource(delimiter = '|', value = {
+            "JSON 문법 오류 | {\"email\":\"user@reket.com\" \"password\":",
+            "본문 누락 | ''",
+            "타입 불일치 | {\"email\":[\"user@reket.com\"],\"password\":\"password1!\",\"name\":\"홍길동\",\"phoneNumber\":\"010-1234-5678\"}"
+    })
+    void signUpUnreadableBody(String description, String content) throws Exception {
+        mockMvc.perform(post(SIGN_UP_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(content))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.message").value("입력값이 올바르지 않습니다."));
+    }
 }
