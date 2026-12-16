@@ -1,6 +1,8 @@
 package com.goingon.reketbackend.domain.user.controller;
 
+import com.goingon.reketbackend.domain.user.dto.request.LoginRequest;
 import com.goingon.reketbackend.domain.user.dto.request.SignUpRequest;
+import com.goingon.reketbackend.domain.user.dto.response.LoginResponse;
 import com.goingon.reketbackend.domain.user.dto.response.UserResponse;
 import com.goingon.reketbackend.domain.user.service.UserService;
 import com.goingon.reketbackend.global.response.ApiResponse;
@@ -25,5 +27,10 @@ public class AuthController {
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(ApiResponse.ok(userService.signUp(request)));
+    }
+
+    @PostMapping("/login")
+    public ResponseEntity<ApiResponse<LoginResponse>> login(@Valid @RequestBody LoginRequest request) {
+        return ResponseEntity.ok(ApiResponse.ok(userService.login(request)));
     }
 }
