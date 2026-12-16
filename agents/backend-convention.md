@@ -19,7 +19,7 @@ com.goingon.reketbackend
 │   ├── config                        # 공통 설정 (TimeConfig: Clock 빈 등)
 │   ├── exception                     # ErrorCode, CommonErrorCode, BusinessException, ErrorResponse, GlobalExceptionHandler
 │   ├── response                      # ApiResponse, PageResponse
-│   └── security                      # SecurityConfig, 인증/인가 실패 응답 처리, (JWT 구현 예정)
+│   └── security                      # SecurityConfig, 인증/인가 실패 응답 처리, jwt(JwtProvider, JwtAuthenticationFilter)
 └── application
     └── facade                        # 다중 도메인 조율. 패키지만 있음, 사용은 합의 후
 ```
@@ -36,6 +36,12 @@ com.goingon.reketbackend
 - Controller는 HTTP 처리와 검증, Service는 비즈니스 로직, Mapper는 SQL 접근. @Valid 사용.
 - REST /api/v1 기준, JSON camelCase, DB snake_case 및 복수형 테이블. 실제 API 명세 우선.
 - 비밀번호는 PasswordEncoder로 해싱. 요청의 사용자 ID를 인증 주체 대신 신뢰하지 않는다. 소유권 검증 필수.
+
+## 현재 사용자 (인증)
+- 컨트롤러 파라미터로 `@AuthenticationPrincipal Long userId`를 받아 Service에 넘긴다. Service는 SecurityContext를 직접 읽지 않는다.
+- principal은 JWT subject의 userId다. 필터는 DB를 조회하지 않으므로 탈퇴 회원의 토큰도 만료 전까지 통과한다. 사용자 존재가 중요한 기능은 Service에서 확인한다.
+- 권한(role)은 없다. 판매자 권한은 `stores.user_id == userId` 소유권으로 검증한다.
+- 컨트롤러 테스트에서는 `JwtProvider.createAccessToken(userId)`로 만든 토큰을 `Authorization: Bearer`로 보낸다.
 
 ## 응답 / 예외
 - 성공: {"success":true,"data":...}; 생성 201, 일반 조회/수정 200. 본문 없는 응답 정책은 API 명세 합의.
