@@ -1,0 +1,211 @@
+package com.goingon.reketbackend.domain.user.service;
+
+import com.goingon.reketbackend.domain.user.dto.request.LoginRequest;
+import com.goingon.reketbackend.domain.user.dto.request.SignUpRequest;
+import com.goingon.reketbackend.domain.user.dto.request.UpdateUserRequest;
+import com.goingon.reketbackend.domain.user.dto.response.LoginResponse;
+import com.goingon.reketbackend.domain.user.dto.response.UserResponse;
+import com.goingon.reketbackend.domain.user.entity.User;
+import com.goingon.reketbackend.domain.user.exception.UserErrorCode;
+import com.goingon.reketbackend.domain.user.mapper.UserMapper;
+import com.goingon.reketbackend.global.exception.BusinessException;
+import com.goingon.reketbackend.global.exception.CommonErrorCode;
+import com.goingon.reketbackend.global.security.jwt.JwtProvider;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
+
+@ExtendWith(MockitoExtension.class)
+class UserServiceImplTest {
+
+    private static final SignUpRequest REQUEST =
+            new SignUpRequest("user@reket.com", "password1!", "홍길동", "010-1234-5678");
+
+    @Mock
+    private UserMapper userMapper;
+
+    @Mock
+    private PasswordEncoder passwordEncoder;
+
+    @Mock
+    private JwtProvider jwtProvider;
+
+    @InjectMocks
+    private UserServiceImpl userService;
+
+    @Test
+    @DisplayName("회원가입 시 비밀번호를 해싱해 저장하고 사용자 정보를 반환한다")
+    void signUp() {
+        given(userMapper.findByEmail(REQUEST.email())).willReturn(Optional.empty());
+        given(passwordEncoder.encode(REQUEST.password())).willReturn("hashed");
+
+        UserResponse response = userService.signUp(REQUEST);
+
+        ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
+        verify(userMapper).insert(captor.capture());
+        User saved = captor.getValue();
+        assertThat(saved.getPassword()).isEqualTo("hashed");
+        assertThat(saved.getEmail()).isEqualTo(REQUEST.email());
+        assertThat(saved.getName()).isEqualTo(REQUEST.name());
+        assertThat(saved.getPhoneNumber()).isEqualTo(REQUEST.phoneNumber());
+
+        assertThat(response.email()).isEqualTo(REQUEST.email());
+        assertThat(response.name()).isEqualTo(REQUEST.name());
+        assertThat(response.phoneNumber()).isEqualTo(REQUEST.phoneNumber());
+    }
+
+    @Test
+    @DisplayName("이미 가입된 이메일이면 DUPLICATE_EMAIL 예외가 발생하고 저장하지 않는다")
+    void signUpDuplicateEmail() {
+        given(userMapper.findByEmail(REQUEST.email())).willReturn(Optional.of(mock(User.class)));
+
+        assertThatThrownBy(() -> userService.signUp(REQUEST))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(UserErrorCode.DUPLICATE_EMAIL);
+
+        verify(userMapper, never()).insert(any());
+        verify(passwordEncoder, never()).encode(any());
+    }
+
+    @Test
+    @DisplayName("조회 후 저장 사이에 같은 이메일이 먼저 저장되면 DUPLICATE_EMAIL 예외로 바꾼다")
+    void signUpDuplicateKeyOnInsert() {
+        given(userMapper.findByEmail(REQUEST.email())).willReturn(Optional.empty());
+        given(passwordEncoder.encode(REQUEST.password())).willReturn("hashed");
+        given(userMapper.insert(any())).willThrow(new DuplicateKeyException("uk_users_email"));
+
+        assertThatThrownBy(() -> userService.signUp(REQUEST))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(UserErrorCode.DUPLICATE_EMAIL);
+    }
+
+    @Test
+    @DisplayName("이메일과 비밀번호가 맞으면 Access 토큰을 발급한다")
+    void login() {
+        User user = mock(User.class);
+        when(user.getUserId()).thenReturn(7L);
+        when(user.getPassword()).thenReturn("hashed");
+        given(userMapper.findByEmail("user@reket.com")).willReturn(Optional.of(user));
+        given(passwordEncoder.matches("password1!", "hashed")).willReturn(true);
+        given(jwtProvider.createAccessToken(7L)).willReturn("access-token");
+        given(jwtProvider.getAccessTokenExpirationSeconds()).willReturn(3600L);
+
+        LoginResponse response = userService.login(new LoginRequest("user@reket.com", "password1!"));
+
+        assertThat(response.accessToken()).isEqualTo("access-token");
+        assertThat(response.tokenType()).isEqualTo("Bearer");
+        assertThat(response.expiresIn()).isEqualTo(3600L);
+    }
+
+    @Test
+    @DisplayName("가입되지 않은 이메일이면 INVALID_CREDENTIALS 예외가 발생한다")
+    void loginUnknownEmail() {
+        given(userMapper.findByEmail("nobody@reket.com")).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userService.login(new LoginRequest("nobody@reket.com", "password1!")))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(UserErrorCode.INVALID_CREDENTIALS);
+
+        verify(jwtProvider, never()).createAccessToken(any());
+    }
+
+    @Test
+    @DisplayName("비밀번호가 틀리면 INVALID_CREDENTIALS 예외가 발생하고 토큰을 발급하지 않는다")
+    void loginWrongPassword() {
+        User user = mock(User.class);
+        when(user.getPassword()).thenReturn("hashed");
+        given(userMapper.findByEmail("user@reket.com")).willReturn(Optional.of(user));
+        given(passwordEncoder.matches("wrong1!", "hashed")).willReturn(false);
+
+        assertThatThrownBy(() -> userService.login(new LoginRequest("user@reket.com", "wrong1!")))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(UserErrorCode.INVALID_CREDENTIALS);
+
+        verify(jwtProvider, never()).createAccessToken(any());
+    }
+
+    @Test
+    @DisplayName("내 정보 조회 시 사용자 정보를 반환한다")
+    void getMyInfo() {
+        User user = User.create("me@reket.com", "hashed", "홍길동", "010-1234-5678");
+        given(userMapper.findById(7L)).willReturn(Optional.of(user));
+
+        UserResponse response = userService.getMyInfo(7L);
+
+        assertThat(response.email()).isEqualTo("me@reket.com");
+        assertThat(response.name()).isEqualTo("홍길동");
+    }
+
+    @Test
+    @DisplayName("토큰의 사용자가 없거나 탈퇴했으면 내 정보 조회 시 UNAUTHORIZED 예외가 발생한다")
+    void getMyInfoNotFound() {
+        given(userMapper.findById(7L)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userService.getMyInfo(7L))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(CommonErrorCode.UNAUTHORIZED);
+    }
+
+    @Test
+    @DisplayName("내 정보 수정 시 이름과 전화번호를 바꿔 저장하고 바뀐 정보를 반환한다")
+    void updateMyInfo() {
+        User user = User.create("me@reket.com", "hashed", "이전", "010-0000-0000");
+        given(userMapper.findById(7L)).willReturn(Optional.of(user));
+        given(userMapper.updateProfile(user)).willReturn(1);
+
+        UserResponse response = userService.updateMyInfo(7L, new UpdateUserRequest("이후", "010-9999-9999"));
+
+        verify(userMapper).updateProfile(user);
+        assertThat(response.name()).isEqualTo("이후");
+        assertThat(response.phoneNumber()).isEqualTo("010-9999-9999");
+        assertThat(response.email()).isEqualTo("me@reket.com");
+    }
+
+    @Test
+    @DisplayName("토큰의 사용자가 없으면 내 정보 수정 시 UNAUTHORIZED 예외가 발생하고 저장하지 않는다")
+    void updateMyInfoNotFound() {
+        given(userMapper.findById(7L)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userService.updateMyInfo(7L, new UpdateUserRequest("이후", "010-9999-9999")))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(CommonErrorCode.UNAUTHORIZED);
+
+        verify(userMapper, never()).updateProfile(any());
+    }
+
+    @Test
+    @DisplayName("조회 후 수정 사이에 탈퇴 처리되어 0건이 수정되면 UNAUTHORIZED 예외가 발생한다")
+    void updateMyInfoDeletedConcurrently() {
+        User user = User.create("me@reket.com", "hashed", "이전", "010-0000-0000");
+        given(userMapper.findById(7L)).willReturn(Optional.of(user));
+        given(userMapper.updateProfile(user)).willReturn(0);
+
+        assertThatThrownBy(() -> userService.updateMyInfo(7L, new UpdateUserRequest("이후", "010-9999-9999")))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(CommonErrorCode.UNAUTHORIZED);
+    }
+}

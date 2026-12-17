@@ -33,4 +33,12 @@ public class User {
     public static User create(String email, String encodedPassword, String name, String phoneNumber) {
         return new User(email, encodedPassword, name, phoneNumber);
     }
+
+    /**
+     * 내 정보 수정. 이메일(로그인 ID)과 비밀번호는 바꾸지 않는다.
+     */
+    public void updateProfile(String name, String phoneNumber) {
+        this.name = name;
+        this.phoneNumber = phoneNumber;
+    }
 }

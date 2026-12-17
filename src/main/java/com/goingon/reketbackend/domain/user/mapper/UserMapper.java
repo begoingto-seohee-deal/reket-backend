@@ -13,4 +13,6 @@ public interface UserMapper {
     Optional<User> findByEmail(@Param("email") String email);
 
     int insert(User user);
+
+    int updateProfile(User user);
 }

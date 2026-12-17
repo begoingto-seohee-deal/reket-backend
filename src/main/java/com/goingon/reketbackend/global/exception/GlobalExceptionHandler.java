@@ -2,6 +2,7 @@ package com.goingon.reketbackend.global.exception;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -38,5 +39,20 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(errorCode.getHttpStatus())
                 .body(ErrorResponse.of(errorCode, message));
+    }
+
+    /**
+     * 요청 본문을 읽을 수 없는 경우(JSON 문법 오류, 타입 불일치, 본문 누락).
+     * 파싱 상세 내용은 내부 구조를 드러낼 수 있어 응답에 넣지 않는다.
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ErrorResponse> handleHttpMessageNotReadableException(HttpMessageNotReadableException e) {
+        ErrorCode errorCode = CommonErrorCode.INVALID_INPUT;
+
+        log.warn("[{}] 요청 본문을 읽을 수 없습니다: {}", errorCode.getCode(), e.getMessage());
+
+        return ResponseEntity
+                .status(errorCode.getHttpStatus())
+                .body(ErrorResponse.of(errorCode));
     }
 }

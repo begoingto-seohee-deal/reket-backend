@@ -68,4 +68,24 @@ class UserMapperTest {
                 userMapper.insert(User.create("dup@reket.com", "{bcrypt}hashed", "B", "010-0000-0002")))
                 .isInstanceOf(DuplicateKeyException.class);
     }
+
+    @Test
+    @DisplayName("updateProfile은 이름과 전화번호만 바꾸고, 없는 사용자는 0건을 반환한다")
+    void updateProfile() {
+        User user = User.create("update@reket.com", "{bcrypt}hashed", "이전", "010-0000-0000");
+        userMapper.insert(user);
+
+        user.updateProfile("이후", "010-9999-9999");
+        int updated = userMapper.updateProfile(user);
+
+        assertThat(updated).isEqualTo(1);
+        User found = userMapper.findById(user.getUserId()).orElseThrow();
+        assertThat(found.getName()).isEqualTo("이후");
+        assertThat(found.getPhoneNumber()).isEqualTo("010-9999-9999");
+        assertThat(found.getEmail()).isEqualTo("update@reket.com");
+        assertThat(found.getPassword()).isEqualTo("{bcrypt}hashed");
+
+        User missing = User.create("missing@reket.com", "{bcrypt}hashed", "없음", "010-1111-1111");
+        assertThat(userMapper.updateProfile(missing)).isZero();
+    }
 }

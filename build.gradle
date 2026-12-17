@@ -51,4 +51,6 @@ dependencies {
 tasks.named('test') {
     useJUnitPlatform()
     systemProperty 'user.timezone', 'Asia/Seoul'
+    // 테스트 전용 값. 실제 키는 .env / 운영 환경변수로 주입한다.
+    environment 'JWT_SECRET', 'reket-test-only-jwt-secret-key-0123456789'
 }
