@@ -3,6 +3,8 @@ package com.goingon.reketbackend.domain.user.controller;
 import com.goingon.reketbackend.TestcontainersConfiguration;
 import com.goingon.reketbackend.domain.user.entity.User;
 import com.goingon.reketbackend.domain.user.mapper.UserMapper;
+import com.goingon.reketbackend.global.security.jwt.JwtProvider;
+import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -23,7 +25,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * 회원가입 API 통합 테스트.
+ * 회원가입·로그인 API 통합 테스트.
  * 보안 필터(공개 경로), 입력 검증, 실제 MySQL(Testcontainers) 저장까지 확인한다.
  * 각 테스트는 @Transactional로 끝나면 롤백된다.
  */
@@ -34,6 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AuthControllerTest {
 
     private static final String SIGN_UP_URL = "/api/v1/auth/signup";
+    private static final String LOGIN_URL = "/api/v1/auth/login";
 
     @Autowired
     private MockMvc mockMvc;
@@ -43,6 +46,9 @@ class AuthControllerTest {
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private JwtProvider jwtProvider;
 
     private static String body(String email, String password, String name, String phoneNumber) {
         return """
@@ -122,5 +128,64 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
                 .andExpect(jsonPath("$.message").value("입력값이 올바르지 않습니다."));
+    }
+
+    private static String loginBody(String email, String password) {
+        return """
+                {"email":"%s","password":"%s"}
+                """.formatted(email, password);
+    }
+
+    @Test
+    @DisplayName("로그인에 성공하면 200과 해당 사용자의 Access 토큰을 반환한다")
+    void login() throws Exception {
+        User user = User.create("login@reket.com", passwordEncoder.encode("password1!"), "홍길동", "010-1234-5678");
+        userMapper.insert(user);
+
+        String response = mockMvc.perform(post(LOGIN_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginBody("login@reket.com", "password1!")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.tokenType").value("Bearer"))
+                .andExpect(jsonPath("$.data.expiresIn").value(3600))
+                .andReturn().getResponse().getContentAsString();
+
+        String accessToken = JsonPath.read(response, "$.data.accessToken");
+        assertThat(jwtProvider.parseUserId(accessToken)).contains(user.getUserId());
+    }
+
+    @Test
+    @DisplayName("비밀번호가 틀리면 401 INVALID_CREDENTIALS를 반환한다")
+    void loginWrongPassword() throws Exception {
+        userMapper.insert(User.create("login@reket.com", passwordEncoder.encode("password1!"), "홍길동", "010-1234-5678"));
+
+        mockMvc.perform(post(LOGIN_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginBody("login@reket.com", "wrong-password1!")))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"))
+                .andExpect(jsonPath("$.data").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("가입되지 않은 이메일이면 비밀번호 오류와 같은 401 INVALID_CREDENTIALS를 반환한다")
+    void loginUnknownEmail() throws Exception {
+        mockMvc.perform(post(LOGIN_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginBody("nobody@reket.com", "password1!")))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+    }
+
+    @Test
+    @DisplayName("로그인 입력값이 비어 있으면 400 INVALID_INPUT을 반환한다")
+    void loginBlankInput() throws Exception {
+        mockMvc.perform(post(LOGIN_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginBody("", "")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
     }
 }

@@ -1,11 +1,14 @@
 package com.goingon.reketbackend.domain.user.service;
 
+import com.goingon.reketbackend.domain.user.dto.request.LoginRequest;
 import com.goingon.reketbackend.domain.user.dto.request.SignUpRequest;
+import com.goingon.reketbackend.domain.user.dto.response.LoginResponse;
 import com.goingon.reketbackend.domain.user.dto.response.UserResponse;
 import com.goingon.reketbackend.domain.user.entity.User;
 import com.goingon.reketbackend.domain.user.exception.UserErrorCode;
 import com.goingon.reketbackend.domain.user.mapper.UserMapper;
 import com.goingon.reketbackend.global.exception.BusinessException;
+import com.goingon.reketbackend.global.security.jwt.JwtProvider;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -24,6 +27,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
@@ -37,6 +41,9 @@ class UserServiceImplTest {
 
     @Mock
     private PasswordEncoder passwordEncoder;
+
+    @Mock
+    private JwtProvider jwtProvider;
 
     @InjectMocks
     private UserServiceImpl userService;
@@ -87,5 +94,52 @@ class UserServiceImplTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(UserErrorCode.DUPLICATE_EMAIL);
+    }
+
+    @Test
+    @DisplayName("이메일과 비밀번호가 맞으면 Access 토큰을 발급한다")
+    void login() {
+        User user = mock(User.class);
+        when(user.getUserId()).thenReturn(7L);
+        when(user.getPassword()).thenReturn("hashed");
+        given(userMapper.findByEmail("user@reket.com")).willReturn(Optional.of(user));
+        given(passwordEncoder.matches("password1!", "hashed")).willReturn(true);
+        given(jwtProvider.createAccessToken(7L)).willReturn("access-token");
+        given(jwtProvider.getAccessTokenExpirationSeconds()).willReturn(3600L);
+
+        LoginResponse response = userService.login(new LoginRequest("user@reket.com", "password1!"));
+
+        assertThat(response.accessToken()).isEqualTo("access-token");
+        assertThat(response.tokenType()).isEqualTo("Bearer");
+        assertThat(response.expiresIn()).isEqualTo(3600L);
+    }
+
+    @Test
+    @DisplayName("가입되지 않은 이메일이면 INVALID_CREDENTIALS 예외가 발생한다")
+    void loginUnknownEmail() {
+        given(userMapper.findByEmail("nobody@reket.com")).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userService.login(new LoginRequest("nobody@reket.com", "password1!")))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(UserErrorCode.INVALID_CREDENTIALS);
+
+        verify(jwtProvider, never()).createAccessToken(any());
+    }
+
+    @Test
+    @DisplayName("비밀번호가 틀리면 INVALID_CREDENTIALS 예외가 발생하고 토큰을 발급하지 않는다")
+    void loginWrongPassword() {
+        User user = mock(User.class);
+        when(user.getPassword()).thenReturn("hashed");
+        given(userMapper.findByEmail("user@reket.com")).willReturn(Optional.of(user));
+        given(passwordEncoder.matches("wrong1!", "hashed")).willReturn(false);
+
+        assertThatThrownBy(() -> userService.login(new LoginRequest("user@reket.com", "wrong1!")))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(UserErrorCode.INVALID_CREDENTIALS);
+
+        verify(jwtProvider, never()).createAccessToken(any());
     }
 }
