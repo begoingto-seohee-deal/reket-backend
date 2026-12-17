@@ -50,4 +50,12 @@
         )
     </insert>
 
+    <update id="updateProfile">
+        UPDATE users
+        SET name = #{name},
+            phone_number = #{phoneNumber}
+        WHERE user_id = #{userId}
+        AND is_deleted = FALSE
+    </update>
+
 </mapper>

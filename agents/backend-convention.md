@@ -40,6 +40,7 @@ com.goingon.reketbackend
 ## 현재 사용자 (인증)
 - 컨트롤러 파라미터로 `@AuthenticationPrincipal Long userId`를 받아 Service에 넘긴다. Service는 SecurityContext를 직접 읽지 않는다.
 - principal은 JWT subject의 userId다. 필터는 DB를 조회하지 않으므로 탈퇴 회원의 토큰도 만료 전까지 통과한다. 사용자 존재가 중요한 기능은 Service에서 확인한다.
+- 토큰의 사용자가 없거나 탈퇴했으면 404가 아니라 401 `UNAUTHORIZED`(CommonErrorCode)로 응답한다. 프론트가 401 공통 처리로 재로그인시키도록 하기 위함이다.
 - 권한(role)은 없다. 판매자 권한은 `stores.user_id == userId` 소유권으로 검증한다.
 - 컨트롤러 테스트에서는 `JwtProvider.createAccessToken(userId)`로 만든 토큰을 `Authorization: Bearer`로 보낸다.
 

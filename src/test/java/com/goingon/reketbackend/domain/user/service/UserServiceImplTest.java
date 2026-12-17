@@ -2,12 +2,14 @@ package com.goingon.reketbackend.domain.user.service;
 
 import com.goingon.reketbackend.domain.user.dto.request.LoginRequest;
 import com.goingon.reketbackend.domain.user.dto.request.SignUpRequest;
+import com.goingon.reketbackend.domain.user.dto.request.UpdateUserRequest;
 import com.goingon.reketbackend.domain.user.dto.response.LoginResponse;
 import com.goingon.reketbackend.domain.user.dto.response.UserResponse;
 import com.goingon.reketbackend.domain.user.entity.User;
 import com.goingon.reketbackend.domain.user.exception.UserErrorCode;
 import com.goingon.reketbackend.domain.user.mapper.UserMapper;
 import com.goingon.reketbackend.global.exception.BusinessException;
+import com.goingon.reketbackend.global.exception.CommonErrorCode;
 import com.goingon.reketbackend.global.security.jwt.JwtProvider;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -141,5 +143,69 @@ class UserServiceImplTest {
                 .isEqualTo(UserErrorCode.INVALID_CREDENTIALS);
 
         verify(jwtProvider, never()).createAccessToken(any());
+    }
+
+    @Test
+    @DisplayName("내 정보 조회 시 사용자 정보를 반환한다")
+    void getMyInfo() {
+        User user = User.create("me@reket.com", "hashed", "홍길동", "010-1234-5678");
+        given(userMapper.findById(7L)).willReturn(Optional.of(user));
+
+        UserResponse response = userService.getMyInfo(7L);
+
+        assertThat(response.email()).isEqualTo("me@reket.com");
+        assertThat(response.name()).isEqualTo("홍길동");
+    }
+
+    @Test
+    @DisplayName("토큰의 사용자가 없거나 탈퇴했으면 내 정보 조회 시 UNAUTHORIZED 예외가 발생한다")
+    void getMyInfoNotFound() {
+        given(userMapper.findById(7L)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userService.getMyInfo(7L))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(CommonErrorCode.UNAUTHORIZED);
+    }
+
+    @Test
+    @DisplayName("내 정보 수정 시 이름과 전화번호를 바꿔 저장하고 바뀐 정보를 반환한다")
+    void updateMyInfo() {
+        User user = User.create("me@reket.com", "hashed", "이전", "010-0000-0000");
+        given(userMapper.findById(7L)).willReturn(Optional.of(user));
+        given(userMapper.updateProfile(user)).willReturn(1);
+
+        UserResponse response = userService.updateMyInfo(7L, new UpdateUserRequest("이후", "010-9999-9999"));
+
+        verify(userMapper).updateProfile(user);
+        assertThat(response.name()).isEqualTo("이후");
+        assertThat(response.phoneNumber()).isEqualTo("010-9999-9999");
+        assertThat(response.email()).isEqualTo("me@reket.com");
+    }
+
+    @Test
+    @DisplayName("토큰의 사용자가 없으면 내 정보 수정 시 UNAUTHORIZED 예외가 발생하고 저장하지 않는다")
+    void updateMyInfoNotFound() {
+        given(userMapper.findById(7L)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userService.updateMyInfo(7L, new UpdateUserRequest("이후", "010-9999-9999")))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(CommonErrorCode.UNAUTHORIZED);
+
+        verify(userMapper, never()).updateProfile(any());
+    }
+
+    @Test
+    @DisplayName("조회 후 수정 사이에 탈퇴 처리되어 0건이 수정되면 UNAUTHORIZED 예외가 발생한다")
+    void updateMyInfoDeletedConcurrently() {
+        User user = User.create("me@reket.com", "hashed", "이전", "010-0000-0000");
+        given(userMapper.findById(7L)).willReturn(Optional.of(user));
+        given(userMapper.updateProfile(user)).willReturn(0);
+
+        assertThatThrownBy(() -> userService.updateMyInfo(7L, new UpdateUserRequest("이후", "010-9999-9999")))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(CommonErrorCode.UNAUTHORIZED);
     }
 }
