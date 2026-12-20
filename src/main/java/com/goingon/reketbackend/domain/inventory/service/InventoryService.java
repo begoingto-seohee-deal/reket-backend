@@ -33,6 +33,12 @@ public interface InventoryService {
         int limit
     );
 
+    // 상품 등록 시 초기 재고 생성
+    void initializeStock(Long productId, int initialStock);
+
+    // 상품별 구매 가능 재고 조회
+    int getAvailableStock(Long productId);
+
     enum ReleaseReason{
         REJECTED,
         EXPIRED

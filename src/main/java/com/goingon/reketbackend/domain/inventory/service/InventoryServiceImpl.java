@@ -22,6 +22,58 @@ public class InventoryServiceImpl implements InventoryService {
     private final InventoryMapper inventoryMapper;
     private final InventoryHistoryMapper inventoryHistoryMapper;
 
+    // 상품 등록 시 초기 재고 생성
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void initializeStock(Long productId, int initialStock) {
+
+        // 1. 초기 재고 수량 검증
+        validateQuantity(initialStock);
+
+        // 2. 초기 재고 생성
+        int insertedRows = inventoryMapper.insert(
+            productId,
+            initialStock
+        );
+
+        // 3. 재고 생성 결과 검증
+        if (insertedRows != 1) {
+            throw new IllegalStateException(
+                "초기 재고 생성에 실패했습니다."
+            );
+        }
+
+        // 4. 초기 재고 생성 이력 저장
+        saveHistory(
+            InventoryHistory.builder()
+                .productId(productId)
+                .fromState(null)
+                .toState(InventoryState.AVAILABLE)
+                .quantity(initialStock)
+                .eventType(InventoryEventType.STOCK_INITIALIZED)
+                .movementKey("INIT:" + productId)
+                .build()
+        );
+    }
+
+    // 상품별 구매 가능 재고 조회
+    @Override
+    @Transactional(readOnly = true)
+    public int getAvailableStock(Long productId) {
+
+        Inventory inventory = inventoryMapper
+            .findByProductId(productId)
+            .orElseThrow(() ->
+                new BusinessException(
+                    InventoryErrorCode.INVENTORY_NOT_FOUND
+                )
+            );
+
+        return inventory.getAvailableStock();
+    }
+
+
+
     //상품별 재고 조회 및 비관적 잠금
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
