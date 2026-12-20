@@ -47,6 +47,7 @@
         SET q.waiting_quantity = q.waiting_quantity + #{quantity}
         WHERE q.product_id = #{productId}
             AND q.user_id = #{userId}
+            AND p.is_deleted = FALSE
             AND #{quantity} > 0
             AND q.confirmed_quantity
                 + q.held_quantity

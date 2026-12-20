@@ -11,15 +11,16 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
-public class QuotaServiceImpl implements QuotaService{
+public class QuotaServiceImpl implements QuotaService {
     private final QuotaMapper quotaMapper;
 
     // 사용자별 잔여 구매 가능 수량 조회
     @Override
     @Transactional(readOnly = true)
     public int getRemainingQuantity(Long productId, Long userId) {
-        return quotaMapper.findRemainingQuantity(productId, userId)
-            .orElseThrow(()->
+        return quotaMapper
+            .findRemainingQuantity(productId, userId)
+            .orElseThrow(() ->
                 new BusinessException(
                     ProductErrorCode.PRODUCT_NOT_FOUND
                 )
@@ -29,7 +30,7 @@ public class QuotaServiceImpl implements QuotaService{
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void lockOrCreate(Long productId, Long userId) {
-        quotaMapper.insertIfAbsent(productId,userId);
+        quotaMapper.insertIfAbsent(productId, userId);
 
     }
 
@@ -67,7 +68,6 @@ public class QuotaServiceImpl implements QuotaService{
             userId,
             quantity
         );
-
 
         validateUpdatedRows(
             updatedRows,
