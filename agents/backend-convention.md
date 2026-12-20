@@ -43,6 +43,8 @@ com.goingon.reketbackend
 - 토큰의 사용자가 없거나 탈퇴했으면 404가 아니라 401 `UNAUTHORIZED`(CommonErrorCode)로 응답한다. 프론트가 401 공통 처리로 재로그인시키도록 하기 위함이다.
 - 권한(role)은 없다. 판매자 권한은 `stores.user_id == userId` 소유권으로 검증한다.
 - 컨트롤러 테스트에서는 `JwtProvider.createAccessToken(userId)`로 만든 토큰을 `Authorization: Bearer`로 보낸다.
+- Refresh 토큰은 무작위 문자열이며 Redis에 `refresh:{SHA-256 해시} = userId`(TTL 7일)로 저장한다(`RefreshTokenStore`). 재발급 시 꺼내면서 삭제(rotation, GETDEL)하고 새로 발급한다. 로그인마다 별도 토큰(기기별 다중 로그인), 로그아웃은 그 토큰만 삭제한다.
+- 로그아웃 후에도 이미 발급된 Access 토큰은 만료까지 유효하다(블랙리스트 없음). Refresh 토큰 전달은 현재 JSON 본문이며 HttpOnly 쿠키 전환 시 `AuthController` 입출력만 바꾼다.
 
 ## 응답 / 예외
 - 성공: {"success":true,"data":...}; 생성 201, 일반 조회/수정 200. 본문 없는 응답 정책은 API 명세 합의.
