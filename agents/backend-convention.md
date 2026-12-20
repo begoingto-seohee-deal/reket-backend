@@ -46,6 +46,21 @@ com.goingon.reketbackend
 - Refresh 토큰은 무작위 문자열이며 Redis에 `refresh:{SHA-256 해시} = userId`(TTL 7일)로 저장한다(`RefreshTokenStore`). 재발급 시 꺼내면서 삭제(rotation, GETDEL)하고 새로 발급한다. 로그인마다 별도 토큰(기기별 다중 로그인), 로그아웃은 그 토큰만 삭제한다.
 - 로그아웃 시 요청의 Access 토큰 ID(jti)를 Redis 블랙리스트 `blacklist:access:{jti}`(TTL = 남은 유효 시간)에 올리고, JWT 필터가 요청마다 확인해 즉시 401로 막는다(`AccessTokenBlacklist`). jti가 없는 토큰은 거부한다.
 - Refresh 토큰 전달은 현재 JSON 본문이며 HttpOnly 쿠키 전환 시 `AuthController` 입출력만 바꾼다.
+- Redis 장애로 블랙리스트·Refresh 토큰을 확인할 수 없으면 통과시키지 않고 503 `SERVICE_UNAVAILABLE`로 응답한다(토큰 문제인 401과 구분). 공개 API는 인증 없이 그대로 동작한다. 저장소 연결 실패(`DataAccessResourceFailureException`, `QueryTimeoutException`)는 `GlobalExceptionHandler`가 503으로 처리한다.
+
+### 인증 방식 선택: JWT + Redis 블랙리스트 vs 세션 (2026-12-21 기록)
+
+| | 세션 (서버 저장) | **JWT + Refresh(Redis) + 블랙리스트 (채택)** |
+|---|---|---|
+| 요청마다 검증 | 세션 저장소 조회 | 서명·만료 계산 + 블랙리스트 Redis `EXISTS` 1회 (DB 조회 없음) |
+| 서버 저장량 | 로그인한 모든 사용자 | Refresh 토큰(로그인마다) + 로그아웃한 Access만 남은 시간 동안 |
+| 즉시 로그아웃 | 세션 삭제로 즉시 | Refresh 삭제 + Access 블랙리스트로 즉시 |
+| 서버 확장(여러 대) | 세션 공유 저장소 필요 | 토큰 자체로 검증, Redis만 공유 |
+| 저장소 장애 시 | 전체 인증 불가 | 블랙리스트 확인 불가 → 보호 API 503, 공개 API는 정상 |
+| 프론트 | 쿠키 자동 전송 | 토큰 보관·재발급 흐름 필요 |
+
+- 채택 이유: 선착순 트래픽에서 요청마다 DB를 조회하지 않고, 서버를 늘려도 인증 상태 공유가 단순하다. 단점이던 "발급한 Access를 취소할 수 없음"은 짧은 Access(30분) + 로그아웃 토큰만 저장하는 블랙리스트로 보완했다. 세션으로 바꾸면 블랙리스트가 필요 없지만 모든 요청이 저장소에 의존한다.
+- 다시 검토할 때: k6 부하 테스트에서 블랙리스트 조회 비용이 문제가 되거나, 즉시 강제 로그아웃(전체 기기)이 자주 필요해질 때.
 
 ## 응답 / 예외
 - 성공: {"success":true,"data":...}; 생성 201, 일반 조회/수정 200. 본문 없는 응답 정책은 API 명세 합의.
