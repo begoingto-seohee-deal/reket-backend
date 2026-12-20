@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.goingon.reketbackend.domain.quota.mapper.QuotaMapper">
+    <!-- 사용자별 잔여 구매 가능 수량 조회 -->
+    <select id="findRemainingQuantity" resultType="Integer">
+        SELECT
+            p.purchase_limit
+            - COALESCE(q.confirmed_quantity, 0)
+            - COALESCE(q.held_quantity, 0)
+            - COALESCE(q.waiting_quantity, 0)
+        FROM products p
+        LEFT JOIN user_product_quotas q
+            ON p.product_id = q.product_id
+            AND q.user_id = #{userId}
+        WHERE p.product_id = #{productId}
+            AND p.is_deleted = FALSE
+    </select>
+
+    <!-- 사용자별 구매 한도 데이터가 없으면 생성
+    insertIfAbsent는 데이터의 존재 여부와 관계없이 매번 호출
+     사용자별 상품 구매 한도 데이터 존재 보장
+    최초 요청 시 수량을 0으로 초기화하여 생성하고,
+    기존 데이터가 존재하면 수량을 변경하지 않는다.
+    -->
+    <insert id="insertIfAbsent">
+        INSERT INTO user_product_quotas (
+            product_id,
+            user_id
+        )
+        VALUES (
+            #{productId},
+            #{userId}
+        )
+        ON DUPLICATE KEY UPDATE
+            product_id = product_id
+    </insert>
+
+
+    <!-- 구매 한도 검증 및 대기 수량 증가 -->
+    <update id="addWaiting">
+        UPDATE user_product_quotas q
+        INNER JOIN products p
+            ON q.product_id = p.product_id
+        SET q.waiting_quantity = q.waiting_quantity + #{quantity}
+        WHERE q.product_id = #{productId}
+            AND q.user_id = #{userId}
+            AND #{quantity} > 0
+            AND q.confirmed_quantity
+                + q.held_quantity
+                + q.waiting_quantity
+                + #{quantity} &lt;= p.purchase_limit
+    </update>
+
+    <!-- 대기 취소 및 대기 수량 차감 -->
+    <update id="releaseWaiting">
+        UPDATE user_product_quotas
+        SET waiting_quantity = waiting_quantity - #{quantity}
+        WHERE product_id = #{productId}
+            AND user_id = #{userId}
+            AND #{quantity} > 0
+            AND waiting_quantity >= #{quantity}
+    </update>
+
+    <!-- 대기 수량 → 임시 확보 수량 -->
+    <update id="moveWaitingToHeld">
+        UPDATE user_product_quotas
+        SET waiting_quantity = waiting_quantity - #{quantity},
+            held_quantity = held_quantity + #{quantity}
+        WHERE product_id = #{productId}
+            AND user_id = #{userId}
+            AND #{quantity} > 0
+            AND waiting_quantity >= #{quantity}
+    </update>
+
+    <!-- 배정 거절 또는 만료에 따른 임시 확보 수량 해제 -->
+    <update id="releaseHeld">
+        UPDATE user_product_quotas
+        SET held_quantity = held_quantity - #{quantity}
+        WHERE product_id = #{productId}
+            AND user_id = #{userId}
+            AND #{quantity} > 0
+            AND held_quantity >= #{quantity}
+    </update>
+</mapper>
