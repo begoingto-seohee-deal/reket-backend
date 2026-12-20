@@ -3,6 +3,7 @@ package com.goingon.reketbackend.domain.event.service;
 import com.goingon.reketbackend.domain.event.dto.request.CreateEventRequest;
 import com.goingon.reketbackend.domain.event.exception.EventErrorCode;
 import com.goingon.reketbackend.domain.event.mapper.EventMapper;
+import com.goingon.reketbackend.domain.store.service.StoreService;
 import com.goingon.reketbackend.global.exception.BusinessException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -12,10 +13,12 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
@@ -25,10 +28,17 @@ class EventServiceImplTest {
     @Mock
     private EventMapper eventMapper;
 
+    // 상점 소유권 검증을 위한 가짜 Service 객체 생성
+    @Mock
+    private StoreService storeService;
+
+    // 시간 제어를 위한 가짜 Clock 객체 생성
+    @Mock
+    private Clock clock;
+
     // 테스트할 실제 Service 객체 생성 및 Mock 의존성 주입
     @InjectMocks
     private EventServiceImpl eventService;
-
 
     @ParameterizedTest(name = "{0}")
     @CsvSource({
@@ -41,8 +51,10 @@ class EventServiceImplTest {
         int startHour,
         int endHour
     ) {
+        // Given : 테스트 데이터 생성
+        Long userId = 1L;
+        Long storeId = 10L;
 
-        // Given : 전달받은 시간으로 테스트 데이터 생성
         LocalDateTime startAt =
             LocalDateTime.of(2026, 12, 25, startHour, 0);
 
@@ -50,20 +62,20 @@ class EventServiceImplTest {
             LocalDateTime.of(2026, 12, 25, endHour, 0);
 
         CreateEventRequest request = new CreateEventRequest(
-            1L,
+            storeId,
             "크리스마스 한정 딸기 모찌",
             "선착순 판매",
             null,
             startAt,
             endAt,
-            startAt.plusHours(2),
-            startAt.plusHours(4)
+            endAt.plusHours(2),
+            endAt.plusHours(4)
         );
 
-        // When : 예외 발생 검증
+        // When : 이벤트 등록 시 예외 발생 검증
         BusinessException exception = assertThrows(
             BusinessException.class,
-            () -> eventService.createEvent(1L, request)
+            () -> eventService.createEvent(userId, request)
         );
 
         // Then : 예외 코드 검증
@@ -72,7 +84,10 @@ class EventServiceImplTest {
             exception.getErrorCode()
         );
 
-        // DB 접근이 발생하지 않았는지 검증
+        // 상점 소유권 검증이 호출되었는지 확인
+        verify(storeService).validateOwner(storeId, userId);
+
+        // 잘못된 판매 기간이므로 이벤트 Mapper가 호출되지 않아야 한다.
         verifyNoInteractions(eventMapper);
     }
 }
