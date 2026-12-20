@@ -1,5 +1,6 @@
 package com.goingon.reketbackend.global.security.jwt;
 
+import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.JwtParser;
 import io.jsonwebtoken.Jwts;
@@ -14,6 +15,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Access 토큰 발급과 검증. subject에 userId만 담는다.
@@ -54,6 +56,7 @@ public class JwtProvider {
         Instant now = clock.instant();
 
         return Jwts.builder()
+                .id(UUID.randomUUID().toString())   // jti: 블랙리스트 키
                 .subject(String.valueOf(userId))
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plus(accessTokenExpiration)))
@@ -65,9 +68,23 @@ public class JwtProvider {
      * 서명과 만료를 검증하고 userId를 꺼낸다. 유효하지 않으면 empty.
      */
     public Optional<Long> parseUserId(String token) {
+        return parse(token).map(AccessTokenClaims::userId);
+    }
+
+    /**
+     * 서명과 만료를 검증하고 userId, 토큰 ID(jti), 만료 시각을 꺼낸다. 유효하지 않으면 empty.
+     */
+    public Optional<AccessTokenClaims> parse(String token) {
         try {
-            String subject = parser.parseSignedClaims(token).getPayload().getSubject();
-            return Optional.of(Long.valueOf(subject));
+            Claims claims = parser.parseSignedClaims(token).getPayload();
+            if (claims.getId() == null) {
+                return Optional.empty();
+            }
+            return Optional.of(new AccessTokenClaims(
+                    Long.valueOf(claims.getSubject()),
+                    claims.getId(),
+                    claims.getExpiration().toInstant()
+            ));
         } catch (JwtException | IllegalArgumentException e) {
             log.debug("유효하지 않은 JWT: {}", e.getMessage());
             return Optional.empty();

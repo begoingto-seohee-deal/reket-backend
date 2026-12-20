@@ -10,7 +10,7 @@
 
 ## 현재 진행 상태
 
-- 인증: 회원가입·로그인(JWT Access 토큰만, 로그아웃은 프론트 처리) 구현. 공개 경로 외 요청은 유효한 토큰이 없으면 401.
+- 인증: 회원가입·로그인·재발급·로그아웃 구현. Access 토큰(JWT, 30분) + Refresh 토큰(Redis, 7일, 기기별 다중 로그인). 공개 경로 외 요청은 유효한 Access 토큰이 없으면 401.
 - 현재 사용자는 컨트롤러에서 `@AuthenticationPrincipal Long userId`로 받는다. 다른 방식을 임의로 만들지 않는다. 세부 규칙은 `agents/backend-convention.md`.
 
 ## 담당자 확인

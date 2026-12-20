@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
@@ -20,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.startsWith;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -37,6 +39,8 @@ class AuthControllerTest {
 
     private static final String SIGN_UP_URL = "/api/v1/auth/signup";
     private static final String LOGIN_URL = "/api/v1/auth/login";
+    private static final String REISSUE_URL = "/api/v1/auth/reissue";
+    private static final String LOGOUT_URL = "/api/v1/auth/logout";
 
     @Autowired
     private MockMvc mockMvc;
@@ -148,7 +152,9 @@ class AuthControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.tokenType").value("Bearer"))
-                .andExpect(jsonPath("$.data.expiresIn").value(3600))
+                .andExpect(jsonPath("$.data.expiresIn").value(1800))
+                .andExpect(jsonPath("$.data.refreshToken").isNotEmpty())
+                .andExpect(jsonPath("$.data.refreshExpiresIn").value(604800))
                 .andReturn().getResponse().getContentAsString();
 
         String accessToken = JsonPath.read(response, "$.data.accessToken");
@@ -187,5 +193,149 @@ class AuthControllerTest {
                         .content(loginBody("", "")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+    }
+
+    private Long signUpForLogin(String email) {
+        User user = User.create(email, passwordEncoder.encode("password1!"), "홍길동", "010-1234-5678");
+        userMapper.insert(user);
+        return user.getUserId();
+    }
+
+    /**
+     * 로그인 후 응답의 [accessToken, refreshToken]
+     */
+    private String[] loginTokens(String email) throws Exception {
+        String body = mockMvc.perform(post(LOGIN_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginBody(email, "password1!")))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return new String[]{JsonPath.read(body, "$.data.accessToken"), JsonPath.read(body, "$.data.refreshToken")};
+    }
+
+    private static String refreshBody(String refreshToken) {
+        return "{\"refreshToken\":\"%s\"}".formatted(refreshToken);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions reissue(String refreshToken) throws Exception {
+        return mockMvc.perform(post(REISSUE_URL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(refreshBody(refreshToken)));
+    }
+
+    @Test
+    @DisplayName("Refresh 토큰으로 재발급하면 새 Access·Refresh를 주고, 사용한 Refresh는 다시 쓸 수 없다 (rotation)")
+    void reissueRotatesRefreshToken() throws Exception {
+        Long userId = signUpForLogin("reissue@reket.com");
+        String oldRefresh = loginTokens("reissue@reket.com")[1];
+
+        String body = reissue(oldRefresh)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.tokenType").value("Bearer"))
+                .andExpect(jsonPath("$.data.expiresIn").value(1800))
+                .andExpect(jsonPath("$.data.refreshExpiresIn").value(604800))
+                .andReturn().getResponse().getContentAsString();
+        String newAccess = JsonPath.read(body, "$.data.accessToken");
+        String newRefresh = JsonPath.read(body, "$.data.refreshToken");
+
+        assertThat(newRefresh).isNotEqualTo(oldRefresh);
+        assertThat(jwtProvider.parseUserId(newAccess)).contains(userId);
+
+        reissue(oldRefresh)
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"));
+        reissue(newRefresh)
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("기기별 다중 로그인: 로그인마다 다른 Refresh 토큰이고, 한 기기 로그아웃은 다른 기기에 영향이 없다")
+    void multiDeviceLogout() throws Exception {
+        signUpForLogin("multi@reket.com");
+        String laptopRefresh = loginTokens("multi@reket.com")[1];
+        String phoneRefresh = loginTokens("multi@reket.com")[1];
+        assertThat(laptopRefresh).isNotEqualTo(phoneRefresh);
+
+        mockMvc.perform(post(LOGOUT_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(refreshBody(phoneRefresh)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+
+        reissue(phoneRefresh)
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"));
+        reissue(laptopRefresh)
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("없는 Refresh 토큰으로 재발급하면 401 INVALID_REFRESH_TOKEN")
+    void reissueUnknownToken() throws Exception {
+        reissue("not-a-real-refresh-token")
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"));
+    }
+
+    @Test
+    @DisplayName("Refresh 토큰이 비어 있으면 재발급·로그아웃 모두 400 INVALID_INPUT")
+    void blankRefreshToken() throws Exception {
+        reissue("")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        mockMvc.perform(post(LOGOUT_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(refreshBody(" ")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+    }
+
+    @Test
+    @DisplayName("이미 없는 토큰으로 로그아웃해도 200 (여러 번 눌러도 안전)")
+    void logoutIsIdempotent() throws Exception {
+        mockMvc.perform(post(LOGOUT_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(refreshBody("already-gone-token")))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("로그아웃하면 그 기기의 Access 토큰은 즉시 401이 되고, 다른 기기의 Access 토큰은 계속 쓸 수 있다")
+    void logoutBlocksAccessTokenImmediately() throws Exception {
+        signUpForLogin("blacklist@reket.com");
+        String[] laptop = loginTokens("blacklist@reket.com");
+        String[] phone = loginTokens("blacklist@reket.com");
+
+        mockMvc.perform(get("/api/v1/users/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + phone[0]))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post(LOGOUT_URL)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + phone[0])
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(refreshBody(phone[1])))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/users/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + phone[0]))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+        mockMvc.perform(get("/api/v1/users/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + laptop[0]))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("만료·위조된 Access 토큰을 헤더에 넣고 로그아웃해도 Refresh는 삭제되고 200")
+    void logoutWithInvalidAccessHeader() throws Exception {
+        signUpForLogin("invalid-access@reket.com");
+        String refresh = loginTokens("invalid-access@reket.com")[1];
+
+        mockMvc.perform(post(LOGOUT_URL)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer not-a-jwt")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(refreshBody(refresh)))
+                .andExpect(status().isOk());
+
+        reissue(refresh).andExpect(status().isUnauthorized());
     }
 }

@@ -47,6 +47,9 @@ class JwtAuthenticationFilterTest {
     @Autowired
     private Clock clock;
 
+    @Autowired
+    private AccessTokenBlacklist blacklist;
+
     @RestController
     static class PrincipalTestController {
 
@@ -117,5 +120,17 @@ class JwtAuthenticationFilterTest {
                         .content("{\"email\":\"\",\"password\":\"\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+    }
+
+    @Test
+    @DisplayName("블랙리스트(로그아웃)에 오른 토큰이면 서명이 유효해도 401 UNAUTHORIZED")
+    void blacklistedToken() throws Exception {
+        String token = jwtProvider.createAccessToken(42L);
+        blacklist.add(jwtProvider.parse(token).orElseThrow());
+
+        mockMvc.perform(get(PROTECTED_URL)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
     }
 }
