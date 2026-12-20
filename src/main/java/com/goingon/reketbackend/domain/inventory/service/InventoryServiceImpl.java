@@ -14,7 +14,6 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
@@ -152,7 +151,9 @@ public class InventoryServiceImpl implements InventoryService {
     ) {
         // 1. 입력값 검증
         validateQuantity(quantity);
-        Objects.requireNonNull(allocationId, "배정 ID는 필수입니다.");
+        if (allocationId == null) {
+            throw new IllegalArgumentException("배정 ID는 필수입니다.");
+        }
 
         // 2. 보류 재고 → 임시 확보 재고
         int updatedRows = inventoryMapper.movePendingToHold(
@@ -163,7 +164,7 @@ public class InventoryServiceImpl implements InventoryService {
         // 3. 재고 부족 또는 변경 실패 검증
         validateUpdatedRows(
             updatedRows,
-            InventoryErrorCode.WAITLIST_SEQUENCE_UPDATE_FAILED
+            InventoryErrorCode.INSUFFICIENT_PENDING_STOCK
         );
 
         // 4. 재고 이동 이력 생성
@@ -191,8 +192,12 @@ public class InventoryServiceImpl implements InventoryService {
     ) {
         // 1. 입력값 검증
         validateQuantity(quantity);
-        Objects.requireNonNull(allocationId, "배정 ID는 필수입니다.");
-        Objects.requireNonNull(reason, "반환 사유는 필수입니다.");
+        if (allocationId == null) {
+            throw new IllegalArgumentException("배정 ID는 필수입니다.");
+        }
+        if (reason == null) {
+            throw new IllegalArgumentException("반환 사유는 필수입니다.");
+        }
 
         // 2. 임시 확보 재고 → 보류 재고
         int updatedRows = inventoryMapper.moveHoldToPending(
@@ -251,7 +256,7 @@ public class InventoryServiceImpl implements InventoryService {
 
         validateUpdatedRows(
             updatedRows,
-            InventoryErrorCode.WAITLIST_SEQUENCE_UPDATE_FAILED
+            InventoryErrorCode.INSUFFICIENT_PENDING_STOCK
         );
 
         // 3. 재고 이동 이력 저장
