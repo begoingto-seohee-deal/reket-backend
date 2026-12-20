@@ -29,4 +29,39 @@
 - 주문 도메인(A)은 재고를 pending으로 옮긴 뒤 Spring 이벤트 `StockReturnedEvent(productId)`를 발행한다. 주문 도메인이 배정 Service를 직접 호출하지 않는다.
 - 배정 도메인(B)은 `@TransactionalEventListener(phase = AFTER_COMMIT)`로 이벤트를 받아 새 트랜잭션에서 배정을 실행한다.
 - 이벤트는 메모리 내 전달이라 유실될 수 있으므로, 스케줄러가 pending_stock > 0인 상품을 주기적으로 찾아 배정을 보완한다.
+- `StockReturnedEvent`는 `domain.inventory.event` 패키지에 둔다.
 - 재고/한도 Service 메서드 시그니처는 A의 구현을 기준으로 확정한다. 미구현 기간에는 mock을 사용한다.
+- 재고·한도 변경 메서드(A)는 `@Transactional(propagation = MANDATORY)`로 호출자 트랜잭션 안에서만 실행하고, 영향 행이 0이면 예외를 던진다. 호출하는 최상위 Service(B)에 `@Transactional`을 붙인다.
+
+## 재고 이동 movementKey (2026-12-18 A/B 합의)
+
+- `inventory_histories.movement_key`(UNIQUE, 최대 150자)는 재고 이동 한 건을 식별하는 멱등 키다. 같은 키로 두 번 이동하지 않는다.
+- 키는 아래 형식으로 통일한다. `releasePendingStock`을 제외한 이동은 A(재고)가 내부에서 생성한다.
+
+| 발생 상황 | 재고 이동 | movementKey | 생성 |
+|---|---|---|---|
+| 초기 재고 생성 | → available | `INIT:{productId}` | A |
+| 선착순 임시 확보 | available → hold | `ORDER_HOLD:{orderItemId}` | A |
+| 구매 확정 | hold → confirmed | `ORDER_CONFIRM:{orderItemId}` | A |
+| 주문 취소 | → pending | `ORDER_CANCEL:{orderItemId}` | A |
+| 주문 만료 | hold → pending | `ORDER_EXPIRE:{orderItemId}` | A |
+| 대기자 배정 | pending → hold | `ALLOC_HOLD:{allocationId}` | A (`holdPendingStock` 내부) |
+| 배정 거절·만료 | hold → pending | `ALLOC_RETURN:{allocationId}` | A (`returnAllocationToPending` 내부) |
+| 보류 재고 판매 가능 전환 | pending → available | `PENDING_RELEASE:{productId}:{operationId}` | **B** (`releasePendingStock`에 전달) |
+
+- `PENDING_RELEASE`의 operationId는 재고 복구 작업 단위로 생성한 UUID다.
+  - 새로운 복구 작업이면 새 키, 같은 작업의 재시도면 기존 키를 재사용한다.
+  - 재고 잠금(`lockByProductId`)을 획득한 뒤 pending 수량과 배정 가능 여부를 다시 확인하고 호출한다.
+  - 스케줄러는 실행마다 이전 수량을 재사용하지 않고, 재고를 다시 잠근 후 현재 처리할 수량을 계산한다.
+- 재고 이동, 이력 저장, 중복 키 제약 처리는 A(재고)가 담당한다.
+
+## 대기 신청 호출 순서 (2026-12-18 A/B 합의)
+
+1. `inventoryService.lockByProductId(productId)` — 상품 재고 행 잠금 (A)
+2. 대기 신청 가능 여부·멱등성 검증 — 수량 변경 전 (B)
+3. `quotaService.lockOrCreate(productId, userId)` — 한도 행 생성·잠금 (A)
+4. `quotaService.addWaiting(productId, userId, quantity)` — 한도 검증 및 대기 수량 증가. 초과 시 `QuotaErrorCode.PURCHASE_LIMIT_EXCEEDED`(409) (A)
+5. `inventoryService.issueWaitlistSequence(productId)` — 대기 순번 발급 (A)
+6. `waitlistMapper.insert(...)` — 대기 명단 등록 (B)
+
+- 대기 취소·수량 감소는 `quotaService.releaseWaiting`으로 미배정 수량만 차감한다.
