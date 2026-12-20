@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.goingon.reketbackend.domain.store.mapper.StoreMapper">
+
+    <sql id="storeColumns">
+        store_id,
+        user_id,
+        category_id,
+        name,
+        description,
+        image_url,
+        phone_number,
+        email,
+        business_registration_number,
+        is_deleted,
+        created_at,
+        updated_at
+    </sql>
+
+    <!-- 목록 조회와 COUNT의 조건을 같게 유지한다 -->
+    <sql id="listCondition">
+        WHERE is_deleted = FALSE
+        <if test="categoryId != null">
+            AND category_id = #{categoryId}
+        </if>
+    </sql>
+
+    <insert id="insert"
+            useGeneratedKeys="true"
+            keyProperty="storeId"
+            keyColumn="store_id">
+        INSERT INTO stores (
+            user_id,
+            category_id,
+            name,
+            description,
+            image_url,
+            phone_number,
+            email,
+            business_registration_number
+        )
+        VALUES (
+            #{userId},
+            #{categoryId},
+            #{name},
+            #{description},
+            #{imageUrl},
+            #{phoneNumber},
+            #{email},
+            #{businessRegistrationNumber}
+        )
+    </insert>
+
+    <select id="findById"
+            resultType="Store">
+        SELECT <include refid="storeColumns"/>
+        FROM stores
+        WHERE store_id = #{storeId}
+        AND is_deleted = FALSE
+    </select>
+
+    <select id="findAll"
+            resultType="Store">
+        SELECT <include refid="storeColumns"/>
+        FROM stores
+        <include refid="listCondition"/>
+        ORDER BY store_id DESC
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="countAll"
+            resultType="long">
+        SELECT COUNT(*)
+        FROM stores
+        <include refid="listCondition"/>
+    </select>
+
+    <select id="findAllByUserId"
+            resultType="Store">
+        SELECT <include refid="storeColumns"/>
+        FROM stores
+        WHERE user_id = #{userId}
+        AND is_deleted = FALSE
+        ORDER BY store_id DESC
+    </select>
+
+    <update id="update">
+        UPDATE stores
+        SET category_id = #{categoryId},
+            name = #{name},
+            description = #{description},
+            image_url = #{imageUrl},
+            phone_number = #{phoneNumber},
+            email = #{email},
+            business_registration_number = #{businessRegistrationNumber}
+        WHERE store_id = #{storeId}
+        AND is_deleted = FALSE
+    </update>
+
+    <update id="softDelete">
+        UPDATE stores
+        SET is_deleted = TRUE
+        WHERE store_id = #{storeId}
+        AND is_deleted = FALSE
+    </update>
+
+</mapper>
