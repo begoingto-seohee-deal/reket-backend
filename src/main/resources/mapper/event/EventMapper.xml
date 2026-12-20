@@ -6,18 +6,21 @@
 <mapper namespace="com.goingon.reketbackend.domain.event.mapper.EventMapper">
 
     <select id="findDetailById" resultType="SaleEvent">
-        select event_id,
-        store_id,
-        title,
-        description,
-        image_url,
-        start_at,
-        end_at,
-        cancel_deadline_at,
-        allocation_end_at
-        from sale_events
-        where is_deleted = FALSE
-        AND event_id = #{eventId}
+        SELECT
+        e.event_id,
+        e.store_id,
+        e.title,
+        e.description,
+        e.image_url,
+        e.start_at,
+        e.end_at,
+        e.cancel_deadline_at,
+        e.allocation_end_at
+        FROM sale_events e
+        INNER JOIN stores s ON e.store_id = s.store_id
+        WHERE e.event_id = #{eventId}
+        AND e.is_deleted = FALSE
+        AND s.is_deleted = FALSE
     </select>
 
     <insert id="insert" parameterType="SaleEvent" useGeneratedKeys="true" keyProperty="eventId">
