@@ -7,6 +7,7 @@ import com.goingon.reketbackend.domain.event.dto.response.EventListResponse;
 import com.goingon.reketbackend.domain.event.entity.SaleEvent;
 import com.goingon.reketbackend.domain.event.exception.EventErrorCode;
 import com.goingon.reketbackend.domain.event.mapper.EventMapper;
+import com.goingon.reketbackend.domain.store.service.StoreService;
 import com.goingon.reketbackend.global.exception.BusinessException;
 import com.goingon.reketbackend.global.response.PageResponse;
 import lombok.RequiredArgsConstructor;
@@ -22,7 +23,7 @@ import java.util.List;
 public class EventServiceImpl implements EventService {
     private final EventMapper eventMapper;
     private final Clock clock;
-    // private fianl StoreService storeService;
+    private final StoreService storeService;
 
     @Override
     @Transactional(readOnly = true)
@@ -41,9 +42,8 @@ public class EventServiceImpl implements EventService {
         // 1. 상점 존재 여부 및 소유권 검증
         // 존재하지 않는 상점 → 404
         // 다른 사용자의 상점 → 403
-        //storeService.validateOwner(request.storeId(), userId);
-        validateEventPeriod(request.startAt(), request.endAt());
-        validateStoreOwner(request.storeId(),userId);
+        storeService.validateOwner(request.storeId(), userId);
+        validateEventPeriod(request);
         SaleEvent event = request.toEntity();
         eventMapper.insert(event);
 
@@ -52,22 +52,15 @@ public class EventServiceImpl implements EventService {
 
 
     // 판매 기간 검증
-    private void validateEventPeriod(
-        LocalDateTime startAt,
-        LocalDateTime endAt
-    ) {
-        if (!startAt.isBefore(endAt)) {
+    private void validateEventPeriod(CreateEventRequest request) {
+        if (!request.startAt().isBefore(request.endAt())
+            || request.endAt().isAfter(request.cancelDeadlineAt())
+            || request.cancelDeadlineAt().isAfter(request.allocationEndAt())) {
+
             throw new BusinessException(
                 EventErrorCode.INVALID_EVENT_PERIOD
             );
         }
-    }
-
-    // 상점 소유권 검증
-    private void validateStoreOwner(Long storeId, Long userId) {
-
-        // TODO: #11 병합 후 StoreService.validateOwner(storeId, userId)로 교체
-        throw new UnsupportedOperationException("상점 소유권 검증 연동 대기");
     }
 
     @Override
