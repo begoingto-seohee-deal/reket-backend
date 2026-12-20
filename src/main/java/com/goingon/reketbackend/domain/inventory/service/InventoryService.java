@@ -17,7 +17,7 @@ public interface InventoryService {
         int quantity
     );
 
-    //배정 거저 또는 만료 시 임시 확보 -> 배정 보류
+    // 배정 거절 또는 만료 시 임시 확보 → 배정 보류
     void returnAllocationToPending(
         Long productId,
         Long allocationId,
@@ -27,7 +27,7 @@ public interface InventoryService {
 
     void releasePendingStock(Long productId, int quantity, String movementKey);
 
-    //스케줄러에서 재 배정이 필요한 상품 조회
+    // 스케줄러에서 재배정이 필요한 상품 조회
     List<Long> findPendingProductIds(
         long afterProductId,
         int limit
