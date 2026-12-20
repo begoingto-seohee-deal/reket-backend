@@ -1,6 +1,5 @@
 package com.goingon.reketbackend.domain.quota.mapper;
 
-import com.goingon.reketbackend.domain.quota.entity.UserProductQuota;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -15,13 +14,7 @@ public interface  QuotaMapper {
     );
 
     // 사용자별 구매 한도 데이터가 없으면 생성
-    int insertIfAbsent(
-        @Param("productId") Long productId,
-        @Param("userId") Long userId
-    );
-
-    // 사용자별 구매 한도 조회 및 비관적 잠금
-    Optional<UserProductQuota> findByProductIdAndUserIdForUpdate(
+    void insertIfAbsent(
         @Param("productId") Long productId,
         @Param("userId") Long userId
     );
