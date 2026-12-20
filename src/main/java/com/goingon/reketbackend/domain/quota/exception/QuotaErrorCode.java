@@ -7,7 +7,7 @@ import org.springframework.http.HttpStatus;
 
 @Getter
 @AllArgsConstructor
-public enum QuortaErrorCode implements ErrorCode {
+public enum QuotaErrorCode implements ErrorCode {
 
     // 사용자별 상품 구매 한도 초과
     PURCHASE_LIMIT_EXCEEDED(
