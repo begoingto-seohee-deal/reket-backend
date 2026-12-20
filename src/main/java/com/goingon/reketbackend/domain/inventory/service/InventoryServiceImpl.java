@@ -61,11 +61,10 @@ public class InventoryServiceImpl implements InventoryService {
             inventoryMapper.incrementWaitlistSequence(productId);
 
         //4. 정상적으로 한 행이 변경됐는지 확인
-        if(updateRows != 1){
-            throw new BusinessException(
-                InventoryErrorCode.WAITLIST_SEQUENCE_UPDATE_FAILED
-            );
-        }
+        validateUpdatedRows(
+            updateRows,
+            InventoryErrorCode.WAITLIST_SEQUENCE_UPDATE_FAILED
+        );
 
         return sequence;
 
@@ -85,8 +84,9 @@ public class InventoryServiceImpl implements InventoryService {
         int insertedRows = inventoryHistoryMapper.insert(history);
 
         if (insertedRows != 1) {
-            throw new BusinessException(
-                InventoryErrorCode.INVENTORY_UPDATE_FAILED
+            throw new IllegalStateException(
+                "재고 이동 이력 저장 행 수가 올바르지 않습니다. "
+                    + "insertedRows=" + insertedRows
             );
         }
     }
@@ -109,11 +109,10 @@ public class InventoryServiceImpl implements InventoryService {
         );
 
         // 3. 재고 부족 또는 변경 실패 검증
-        if (updatedRows != 1) {
-            throw new BusinessException(
-                InventoryErrorCode.INSUFFICIENT_PENDING_STOCK
-            );
-        }
+        validateUpdatedRows(
+            updatedRows,
+            InventoryErrorCode.WAITLIST_SEQUENCE_UPDATE_FAILED
+        );
 
         // 4. 재고 이동 이력 생성
         InventoryHistory history = InventoryHistory.builder()
@@ -149,11 +148,10 @@ public class InventoryServiceImpl implements InventoryService {
             quantity
         );
 
-        if (updatedRows != 1) {
-            throw new BusinessException(
-                InventoryErrorCode.INSUFFICIENT_HOLD_STOCK
-            );
-        }
+        validateUpdatedRows(
+            updatedRows,
+            InventoryErrorCode.INSUFFICIENT_HOLD_STOCK
+        );
 
         // 3. 반환 사유에 따른 이벤트 유형 결정
         InventoryEventType eventType = switch (reason) {
@@ -199,11 +197,10 @@ public class InventoryServiceImpl implements InventoryService {
             quantity
         );
 
-        if (updatedRows != 1) {
-            throw new BusinessException(
-                InventoryErrorCode.INSUFFICIENT_PENDING_STOCK
-            );
-        }
+        validateUpdatedRows(
+            updatedRows,
+            InventoryErrorCode.WAITLIST_SEQUENCE_UPDATE_FAILED
+        );
 
         // 3. 재고 이동 이력 저장
         saveHistory(
@@ -234,5 +231,22 @@ public class InventoryServiceImpl implements InventoryService {
             afterProductId,
             limit
         );
+    }
+
+    // 재고 변경 행 수 검증
+    private void validateUpdatedRows(
+        int updatedRows,
+        InventoryErrorCode errorCode
+    ) {
+        if (updatedRows == 0) {
+            throw new BusinessException(errorCode);
+        }
+
+        if (updatedRows != 1) {
+            throw new IllegalStateException(
+                "재고 변경 행 수가 올바르지 않습니다. "
+                    + "updatedRows=" + updatedRows
+            );
+        }
     }
 }
