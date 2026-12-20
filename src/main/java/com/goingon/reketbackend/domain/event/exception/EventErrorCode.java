@@ -1,14 +1,12 @@
 package com.goingon.reketbackend.domain.event.exception;
 
-import org.springframework.http.HttpStatus;
-
 import com.goingon.reketbackend.global.exception.ErrorCode;
-
 import lombok.AllArgsConstructor;
 import lombok.Getter;
+import org.springframework.http.HttpStatus;
 
-@Getter 
-@AllArgsConstructor 
+@Getter
+@AllArgsConstructor
 public enum EventErrorCode implements ErrorCode{
     EVENT_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 판매 이벤트입니다."),
     // 판매 시작 시간과 종료 시간이 잘못된 경우

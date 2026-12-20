@@ -13,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -20,6 +21,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class EventServiceImpl implements EventService {
     private final EventMapper eventMapper;
+    private final Clock clock;
     // private fianl StoreService storeService;
 
     @Override
@@ -71,7 +73,7 @@ public class EventServiceImpl implements EventService {
     @Override
     @Transactional(readOnly = true)
     public PageResponse<EventListResponse> searchEvents(EventSearchRequest request){
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(clock);
         //검색 조건에 맞는 이벤트 조회
         List<EventListResponse> events = eventMapper.findEvents(request,now);
 

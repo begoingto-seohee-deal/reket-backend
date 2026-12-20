@@ -1,11 +1,10 @@
 package com.goingon.reketbackend.domain.event.dto.response;
 
-import java.time.LocalDateTime;
-
 import com.goingon.reketbackend.domain.event.entity.SaleEvent;
-
 import lombok.Builder;
 import lombok.Getter;
+
+import java.time.LocalDateTime;
 
 @Getter
 @Builder
