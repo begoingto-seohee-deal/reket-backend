@@ -75,4 +75,30 @@ class JwtProviderTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("32바이트");
     }
+
+    @Test
+    @DisplayName("발급할 때마다 고유 토큰 ID(jti)를 넣고, parse로 userId·jti·만료 시각을 꺼낸다")
+    void parseClaims() {
+        JwtProvider jwtProvider = provider(SECRET, NOW);
+        String first = jwtProvider.createAccessToken(7L);
+        String second = jwtProvider.createAccessToken(7L);
+
+        AccessTokenClaims claims = jwtProvider.parse(first).orElseThrow();
+        assertThat(claims.userId()).isEqualTo(7L);
+        assertThat(claims.tokenId()).isNotBlank();
+        assertThat(claims.expiresAt()).isEqualTo(NOW.plus(EXPIRATION));
+        assertThat(jwtProvider.parse(second).orElseThrow().tokenId()).isNotEqualTo(claims.tokenId());
+    }
+
+    @Test
+    @DisplayName("토큰 ID(jti)가 없는 토큰은 블랙리스트로 막을 수 없으므로 거부한다")
+    void rejectTokenWithoutId() {
+        String withoutId = io.jsonwebtoken.Jwts.builder()
+                .subject("7")
+                .expiration(java.util.Date.from(NOW.plus(EXPIRATION)))
+                .signWith(io.jsonwebtoken.security.Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8)))
+                .compact();
+
+        assertThat(provider(SECRET, NOW).parse(withoutId)).isEmpty();
+    }
 }

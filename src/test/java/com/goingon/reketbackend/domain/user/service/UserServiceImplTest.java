@@ -10,6 +10,8 @@ import com.goingon.reketbackend.domain.user.exception.UserErrorCode;
 import com.goingon.reketbackend.domain.user.mapper.UserMapper;
 import com.goingon.reketbackend.global.exception.BusinessException;
 import com.goingon.reketbackend.global.exception.CommonErrorCode;
+import com.goingon.reketbackend.global.security.jwt.AccessTokenBlacklist;
+import com.goingon.reketbackend.global.security.jwt.AccessTokenClaims;
 import com.goingon.reketbackend.global.security.jwt.JwtProvider;
 import com.goingon.reketbackend.global.security.jwt.RefreshTokenStore;
 import org.junit.jupiter.api.DisplayName;
@@ -50,6 +52,9 @@ class UserServiceImplTest {
 
     @Mock
     private RefreshTokenStore refreshTokenStore;
+
+    @Mock
+    private AccessTokenBlacklist accessTokenBlacklist;
 
     @InjectMocks
     private UserServiceImpl userService;
@@ -261,10 +266,34 @@ class UserServiceImplTest {
     }
 
     @Test
-    @DisplayName("로그아웃하면 해당 Refresh 토큰만 삭제한다")
-    void logout() {
-        userService.logout("device-refresh");
+    @DisplayName("로그아웃하면 Refresh 토큰을 삭제하고 유효한 Access 토큰은 블랙리스트에 올린다")
+    void logoutWithAccessToken() {
+        AccessTokenClaims claims = new AccessTokenClaims(7L, "jti-1", java.time.Instant.parse("2026-12-21T10:30:00Z"));
+        given(jwtProvider.parse("access-token")).willReturn(Optional.of(claims));
+
+        userService.logout("device-refresh", "access-token");
 
         verify(refreshTokenStore).revoke("device-refresh");
+        verify(accessTokenBlacklist).add(claims);
+    }
+
+    @Test
+    @DisplayName("Access 토큰 없이 로그아웃하면 Refresh 토큰만 삭제한다")
+    void logoutWithoutAccessToken() {
+        userService.logout("device-refresh", null);
+
+        verify(refreshTokenStore).revoke("device-refresh");
+        verify(accessTokenBlacklist, never()).add(any());
+    }
+
+    @Test
+    @DisplayName("Access 토큰이 만료·위조돼 검증에 실패하면 블랙리스트에 올리지 않고 Refresh만 삭제한다")
+    void logoutWithInvalidAccessToken() {
+        given(jwtProvider.parse("broken")).willReturn(Optional.empty());
+
+        userService.logout("device-refresh", "broken");
+
+        verify(refreshTokenStore).revoke("device-refresh");
+        verify(accessTokenBlacklist, never()).add(any());
     }
 }

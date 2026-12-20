@@ -10,6 +10,7 @@ import com.goingon.reketbackend.domain.user.exception.UserErrorCode;
 import com.goingon.reketbackend.domain.user.mapper.UserMapper;
 import com.goingon.reketbackend.global.exception.BusinessException;
 import com.goingon.reketbackend.global.exception.CommonErrorCode;
+import com.goingon.reketbackend.global.security.jwt.AccessTokenBlacklist;
 import com.goingon.reketbackend.global.security.jwt.JwtProvider;
 import com.goingon.reketbackend.global.security.jwt.RefreshTokenStore;
 import lombok.RequiredArgsConstructor;
@@ -26,6 +27,7 @@ public class UserServiceImpl implements UserService {
     private final PasswordEncoder passwordEncoder;
     private final JwtProvider jwtProvider;
     private final RefreshTokenStore refreshTokenStore;
+    private final AccessTokenBlacklist accessTokenBlacklist;
 
     @Override
     @Transactional
@@ -85,11 +87,17 @@ public class UserServiceImpl implements UserService {
     }
 
     /**
-     * 이 기기의 Refresh 토큰만 삭제한다. 이미 발급된 Access 토큰은 만료(최대 30분)까지 유효하다.
+     * 이 기기만 로그아웃한다.
+     * Refresh 토큰을 삭제하고, 요청의 Access 토큰은 남은 유효 시간 동안 블랙리스트에 올려 즉시 사용할 수 없게 한다.
+     * Access 토큰이 없거나 이미 만료·위조된 경우에는 Refresh만 삭제한다.
      */
     @Override
-    public void logout(String refreshToken) {
+    public void logout(String refreshToken, String accessToken) {
         refreshTokenStore.revoke(refreshToken);
+
+        if (accessToken != null) {
+            jwtProvider.parse(accessToken).ifPresent(accessTokenBlacklist::add);
+        }
     }
 
     @Override

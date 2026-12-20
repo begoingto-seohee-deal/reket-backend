@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
@@ -20,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.startsWith;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -297,5 +299,43 @@ class AuthControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(refreshBody("already-gone-token")))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("로그아웃하면 그 기기의 Access 토큰은 즉시 401이 되고, 다른 기기의 Access 토큰은 계속 쓸 수 있다")
+    void logoutBlocksAccessTokenImmediately() throws Exception {
+        signUpForLogin("blacklist@reket.com");
+        String[] laptop = loginTokens("blacklist@reket.com");
+        String[] phone = loginTokens("blacklist@reket.com");
+
+        mockMvc.perform(get("/api/v1/users/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + phone[0]))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post(LOGOUT_URL)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + phone[0])
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(refreshBody(phone[1])))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/users/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + phone[0]))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+        mockMvc.perform(get("/api/v1/users/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + laptop[0]))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("만료·위조된 Access 토큰을 헤더에 넣고 로그아웃해도 Refresh는 삭제되고 200")
+    void logoutWithInvalidAccessHeader() throws Exception {
+        signUpForLogin("invalid-access@reket.com");
+        String refresh = loginTokens("invalid-access@reket.com")[1];
+
+        mockMvc.perform(post(LOGOUT_URL)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer not-a-jwt")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(refreshBody(refresh)))
+                .andExpect(status().isOk());
+
+        reissue(refresh).andExpect(status().isUnauthorized());
     }
 }

@@ -14,7 +14,10 @@ public interface UserService {
 
     TokenResponse reissue(String refreshToken);
 
-    void logout(String refreshToken);
+    /**
+     * @param accessToken 로그아웃 요청의 Access 토큰. 없거나 유효하지 않으면 null (Refresh만 삭제)
+     */
+    void logout(String refreshToken, String accessToken);
 
     UserResponse getMyInfo(Long userId);
 
