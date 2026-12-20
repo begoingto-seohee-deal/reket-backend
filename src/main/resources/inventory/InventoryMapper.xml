@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.goingon.reketbackend.domain.inventory.mapper.InventoryMapper">
+
+    <!-- 재고 조회 공통 컬럼 -->
+    <sql id="inventoryColumns">
+        product_id,
+        total_stock,
+        available_stock,
+        hold_stock,
+        confirmed_stock,
+        pending_stock,
+        next_waitlist_sequence,
+        created_at,
+        updated_at
+    </sql>
+
+    <!--상품 등록 시 초기 재고 생성-->
+    <insert id="insert">
+        INSERT INTO inventories(
+            product_id,
+            total_stock,
+            available_stock
+        )
+        VALUES (
+            #{productId},
+            #{initialStock},
+            #{initialStock}
+            )
+    </insert>
+
+    <!-- 일반 재고 조회 -->
+    <select id="findByProductId" resultType="Inventory">
+        SELECT
+            <include refid="inventoryColumns"/>
+        FROM inventories
+        WHERE product_id = #{productId}
+    </select>
+
+    <!-- 재고 조회 및 비관적 잠금 -->
+    <select id="findByProductIdForUpdate"
+            resultType="Inventory"
+            useCache="false"
+            flushCache="true">
+        SELECT
+        <include refid="inventoryColumns"/>
+        FROM inventories
+        WHERE product_id = #{productId}
+        FOR UPDATE
+    </select>
+
+    <!-- 상품별 다음 대기 순번 증가 -->
+    <update id="incrementWaitlistSequence">
+        UPDATE inventories
+        SET next_waitlist_sequence = next_waitlist_sequence + 1
+        WHERE product_id = #{productId}
+    </update>
+
+    <!-- 배정 보류 → 임시 확보 -->
+    <update id="movePendingToHold">
+        UPDATE inventories
+        SET pending_stock = pending_stock - #{quantity},
+        hold_stock = hold_stock + #{quantity}
+        WHERE product_id = #{productId}
+        AND pending_stock >= #{quantity}
+        AND #{quantity} > 0
+    </update>
+
+    <!-- 임시 확보 → 배정 보류 -->
+    <update id="moveHoldToPending">
+        UPDATE inventories
+        SET hold_stock = hold_stock - #{quantity},
+        pending_stock = pending_stock + #{quantity}
+        WHERE product_id = #{productId}
+        AND hold_stock >= #{quantity}
+        AND #{quantity} > 0
+    </update>
+
+    <!-- 배정 보류 → 판매 가능 -->
+    <update id="movePendingToAvailable">
+        UPDATE inventories
+        SET pending_stock = pending_stock - #{quantity},
+        available_stock = available_stock + #{quantity}
+        WHERE product_id = #{productId}
+        AND pending_stock >= #{quantity}
+        AND #{quantity} > 0
+    </update>
+
+    <!-- 배정 보류 재고가 존재하는 상품 조회 -->
+    <select id="findPendingProductIds" resultType="java.lang.Long">
+        SELECT product_id
+        FROM inventories
+        WHERE pending_stock > 0
+        AND product_id > #{afterProductId}
+        ORDER BY product_id ASC
+        LIMIT #{limit}
+    </select>
+</mapper>

@@ -1,0 +1,238 @@
+package com.goingon.reketbackend.domain.inventory.service;
+
+import com.goingon.reketbackend.domain.inventory.entity.Inventory;
+import com.goingon.reketbackend.domain.inventory.entity.InventoryEventType;
+import com.goingon.reketbackend.domain.inventory.entity.InventoryHistory;
+import com.goingon.reketbackend.domain.inventory.entity.InventoryState;
+import com.goingon.reketbackend.domain.inventory.exception.InventoryErrorCode;
+import com.goingon.reketbackend.domain.inventory.mapper.InventoryHistoryMapper;
+import com.goingon.reketbackend.domain.inventory.mapper.InventoryMapper;
+import com.goingon.reketbackend.global.exception.BusinessException;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Objects;
+
+@Service
+@RequiredArgsConstructor
+public class InventoryServiceImpl implements InventoryService {
+    private final InventoryMapper inventoryMapper;
+    private final InventoryHistoryMapper inventoryHistoryMapper;
+
+    //상품별 재고 조회 및 비관적 잠금
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public StockSnapshot lockByProductId(Long productId){
+
+        Inventory inventory = inventoryMapper
+            .findByProductIdForUpdate(productId)
+            .orElseThrow(()->
+                new BusinessException(
+                    InventoryErrorCode.INVENTORY_NOT_FOUND
+                ));
+        return new StockSnapshot(
+            inventory.getAvailableStock(),
+            inventory.getPendingStock()
+        );
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long issueWaitlistSequence(Long productId){
+
+        //1. 해당 상품의 재고 행 잠금
+        Inventory inventory = inventoryMapper
+            .findByProductIdForUpdate(productId)
+            .orElseThrow(()->
+                new BusinessException(
+                    InventoryErrorCode.INVENTORY_NOT_FOUND
+                )
+            );
+
+        //2. 현재 발급할 순번 저장
+
+        long sequence = inventory.getNextWaitlistSequence();
+
+        //3. 다음 신청자를 위해 순번 증가
+        int updateRows =
+            inventoryMapper.incrementWaitlistSequence(productId);
+
+        //4. 정상적으로 한 행이 변경됐는지 확인
+        if(updateRows != 1){
+            throw new BusinessException(
+                InventoryErrorCode.WAITLIST_SEQUENCE_UPDATE_FAILED
+            );
+        }
+
+        return sequence;
+
+    }
+
+    // 재고 이동 수량 검증
+    private void validateQuantity(int quantity) {
+        if (quantity <= 0) {
+            throw new BusinessException(
+                InventoryErrorCode.INVALID_STOCK_QUANTITY
+            );
+        }
+    }
+
+    // 재고 이동 이력 저장
+    private void saveHistory(InventoryHistory history) {
+        int insertedRows = inventoryHistoryMapper.insert(history);
+
+        if (insertedRows != 1) {
+            throw new BusinessException(
+                InventoryErrorCode.INVENTORY_UPDATE_FAILED
+            );
+        }
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void holdPendingStock(
+        Long productId,
+        Long allocationId,
+        int quantity
+    ) {
+        // 1. 입력값 검증
+        validateQuantity(quantity);
+        Objects.requireNonNull(allocationId, "배정 ID는 필수입니다.");
+
+        // 2. 보류 재고 → 임시 확보 재고
+        int updatedRows = inventoryMapper.movePendingToHold(
+            productId,
+            quantity
+        );
+
+        // 3. 재고 부족 또는 변경 실패 검증
+        if (updatedRows != 1) {
+            throw new BusinessException(
+                InventoryErrorCode.INSUFFICIENT_PENDING_STOCK
+            );
+        }
+
+        // 4. 재고 이동 이력 생성
+        InventoryHistory history = InventoryHistory.builder()
+            .productId(productId)
+            .allocationId(allocationId)
+            .fromState(InventoryState.PENDING)
+            .toState(InventoryState.HOLD)
+            .quantity(quantity)
+            .eventType(InventoryEventType.ALLOCATION_RESERVED)
+            .movementKey("ALLOC_HOLD:" + allocationId)
+            .build();
+
+        // 5. 이력 저장
+        saveHistory(history);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void returnAllocationToPending(
+        Long productId,
+        Long allocationId,
+        int quantity,
+        ReleaseReason reason
+    ) {
+        // 1. 입력값 검증
+        validateQuantity(quantity);
+        Objects.requireNonNull(allocationId, "배정 ID는 필수입니다.");
+        Objects.requireNonNull(reason, "반환 사유는 필수입니다.");
+
+        // 2. 임시 확보 재고 → 보류 재고
+        int updatedRows = inventoryMapper.moveHoldToPending(
+            productId,
+            quantity
+        );
+
+        if (updatedRows != 1) {
+            throw new BusinessException(
+                InventoryErrorCode.INSUFFICIENT_HOLD_STOCK
+            );
+        }
+
+        // 3. 반환 사유에 따른 이벤트 유형 결정
+        InventoryEventType eventType = switch (reason) {
+            case REJECTED -> InventoryEventType.ALLOCATION_REJECTED;
+            case EXPIRED -> InventoryEventType.ALLOCATION_EXPIRED;
+        };
+
+        // 4. 재고 이동 이력 저장
+        saveHistory(
+            InventoryHistory.builder()
+                .productId(productId)
+                .allocationId(allocationId)
+                .fromState(InventoryState.HOLD)
+                .toState(InventoryState.PENDING)
+                .quantity(quantity)
+                .eventType(eventType)
+                .movementKey("ALLOC_RETURN:" + allocationId)
+                .build()
+        );
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void releasePendingStock(
+        Long productId,
+        int quantity,
+        String movementKey
+    ) {
+        // 1. 입력값 검증
+        validateQuantity(quantity);
+
+        if (movementKey == null
+            || movementKey.isBlank()
+            || movementKey.length() > 150) {
+            throw new IllegalArgumentException(
+                "유효하지 않은 재고 이동 키입니다."
+            );
+        }
+
+        // 2. 보류 재고 → 판매 가능 재고
+        int updatedRows = inventoryMapper.movePendingToAvailable(
+            productId,
+            quantity
+        );
+
+        if (updatedRows != 1) {
+            throw new BusinessException(
+                InventoryErrorCode.INSUFFICIENT_PENDING_STOCK
+            );
+        }
+
+        // 3. 재고 이동 이력 저장
+        saveHistory(
+            InventoryHistory.builder()
+                .productId(productId)
+                .fromState(InventoryState.PENDING)
+                .toState(InventoryState.AVAILABLE)
+                .quantity(quantity)
+                .eventType(InventoryEventType.PENDING_RELEASED)
+                .movementKey(movementKey)
+                .build()
+        );
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Long> findPendingProductIds(
+        long afterProductId,
+        int limit
+    ) {
+        if (afterProductId < 0 || limit <= 0) {
+            throw new IllegalArgumentException(
+                "조회 조건이 올바르지 않습니다."
+            );
+        }
+
+        return inventoryMapper.findPendingProductIds(
+            afterProductId,
+            limit
+        );
+    }
+}
