@@ -46,7 +46,7 @@ com.goingon.reketbackend
 - Refresh 토큰은 무작위 문자열이며 Redis에 `refresh:{SHA-256 해시} = userId`(TTL 7일)로 저장한다(`RefreshTokenStore`). 재발급 시 꺼내면서 삭제(rotation, GETDEL)하고 새로 발급한다. 로그인마다 별도 토큰(기기별 다중 로그인), 로그아웃은 그 토큰만 삭제한다.
 - 로그아웃 시 요청의 Access 토큰 ID(jti)를 Redis 블랙리스트 `blacklist:access:{jti}`(TTL = 남은 유효 시간)에 올리고, JWT 필터가 요청마다 확인해 즉시 401로 막는다(`AccessTokenBlacklist`). jti가 없는 토큰은 거부한다.
 - Refresh 토큰 전달은 현재 JSON 본문이며 HttpOnly 쿠키 전환 시 `AuthController` 입출력만 바꾼다.
-- Redis 장애로 블랙리스트·Refresh 토큰을 확인할 수 없으면 통과시키지 않고 503 `SERVICE_UNAVAILABLE`로 응답한다(토큰 문제인 401과 구분). 공개 API는 인증 없이 그대로 동작한다. 저장소 연결 실패(`DataAccessResourceFailureException`, `QueryTimeoutException`)는 `GlobalExceptionHandler`가 503으로 처리한다.
+- Redis 장애로 블랙리스트·Refresh 토큰을 확인할 수 없으면 통과시키지 않고 503 `SERVICE_UNAVAILABLE`로 응답한다(토큰 문제인 401과 구분). 공개 API는 인증 없이 그대로 동작한다. 저장소 연결 실패(`DataAccessResourceFailureException`, `QueryTimeoutException`, 트랜잭션 시작 시 DB 연결 실패인 `CannotCreateTransactionException`)는 `GlobalExceptionHandler`가 503으로 처리한다. 장애 시 빨리 실패하도록 DB 연결 대기 3초(Hikari `connection-timeout`), Redis 연결·명령 대기 2초로 둔다(`application.yml`, k6로 조정).
 
 ### 인증 방식 선택: JWT + Redis 블랙리스트 vs 세션 (2026-12-21 기록)
 
