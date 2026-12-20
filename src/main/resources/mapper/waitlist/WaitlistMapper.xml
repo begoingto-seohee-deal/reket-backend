@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.goingon.reketbackend.domain.waitlist.mapper.WaitlistMapper">
+
+    <sql id="waitlistColumns">
+        waitlist_id,
+        user_id,
+        product_id,
+        queue_sequence,
+        requested_quantity,
+        remaining_quantity,
+        status,
+        idempotency_key,
+        created_at,
+        updated_at
+    </sql>
+
+    <!-- 목록 조회와 COUNT의 조건을 같게 유지한다 -->
+    <sql id="userCondition">
+        WHERE user_id = #{userId}
+        <if test="status != null">
+            AND status = #{status}
+        </if>
+    </sql>
+
+    <insert id="insert"
+            useGeneratedKeys="true"
+            keyProperty="waitlistId"
+            keyColumn="waitlist_id">
+        INSERT INTO waitlists (
+            user_id,
+            product_id,
+            queue_sequence,
+            requested_quantity,
+            remaining_quantity,
+            status,
+            idempotency_key
+        )
+        VALUES (
+            #{userId},
+            #{productId},
+            #{queueSequence},
+            #{requestedQuantity},
+            #{remainingQuantity},
+            #{status},
+            #{idempotencyKey}
+        )
+    </insert>
+
+    <select id="findById"
+            resultType="Waitlist">
+        SELECT <include refid="waitlistColumns"/>
+        FROM waitlists
+        WHERE waitlist_id = #{waitlistId}
+    </select>
+
+    <select id="findByUserIdAndIdempotencyKey"
+            resultType="Waitlist">
+        SELECT <include refid="waitlistColumns"/>
+        FROM waitlists
+        WHERE user_id = #{userId}
+        AND idempotency_key = #{idempotencyKey}
+    </select>
+
+    <!-- idx_waitlists_user_created (user_id, created_at, waitlist_id) -->
+    <select id="findAllByUserId"
+            resultType="Waitlist">
+        SELECT <include refid="waitlistColumns"/>
+        FROM waitlists
+        <include refid="userCondition"/>
+        ORDER BY created_at DESC, waitlist_id DESC
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="countByUserId"
+            resultType="long">
+        SELECT COUNT(*)
+        FROM waitlists
+        <include refid="userCondition"/>
+    </select>
+
+    <!-- idx_waitlists_queue (product_id, status, queue_sequence) -->
+    <select id="countAhead"
+            resultType="long">
+        SELECT COUNT(*)
+        FROM waitlists
+        WHERE product_id = #{productId}
+        AND status = 'ACTIVE'
+        AND queue_sequence &lt; #{queueSequence}
+        AND remaining_quantity &gt; 0
+    </select>
+
+    <update id="updateRemainingQuantity">
+        UPDATE waitlists
+        SET remaining_quantity = #{newRemaining}
+        WHERE waitlist_id = #{waitlistId}
+        AND status = 'ACTIVE'
+        AND remaining_quantity = #{expectedRemaining}
+    </update>
+
+    <update id="cancel">
+        UPDATE waitlists
+        SET status = 'CANCELLED',
+            remaining_quantity = 0
+        WHERE waitlist_id = #{waitlistId}
+        AND status = 'ACTIVE'
+        AND remaining_quantity = #{expectedRemaining}
+    </update>
+
+</mapper>
