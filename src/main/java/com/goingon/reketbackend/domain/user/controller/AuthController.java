@@ -1,8 +1,9 @@
 package com.goingon.reketbackend.domain.user.controller;
 
 import com.goingon.reketbackend.domain.user.dto.request.LoginRequest;
+import com.goingon.reketbackend.domain.user.dto.request.RefreshTokenRequest;
 import com.goingon.reketbackend.domain.user.dto.request.SignUpRequest;
-import com.goingon.reketbackend.domain.user.dto.response.LoginResponse;
+import com.goingon.reketbackend.domain.user.dto.response.TokenResponse;
 import com.goingon.reketbackend.domain.user.dto.response.UserResponse;
 import com.goingon.reketbackend.domain.user.service.UserService;
 import com.goingon.reketbackend.global.response.ApiResponse;
@@ -30,7 +31,21 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<ApiResponse<LoginResponse>> login(@Valid @RequestBody LoginRequest request) {
+    public ResponseEntity<ApiResponse<TokenResponse>> login(@Valid @RequestBody LoginRequest request) {
         return ResponseEntity.ok(ApiResponse.ok(userService.login(request)));
+    }
+
+    @PostMapping("/reissue")
+    public ResponseEntity<ApiResponse<TokenResponse>> reissue(@Valid @RequestBody RefreshTokenRequest request) {
+        return ResponseEntity.ok(ApiResponse.ok(userService.reissue(request.refreshToken())));
+    }
+
+    /**
+     * 이 기기만 로그아웃한다. 토큰이 이미 없어도 200으로 응답한다.
+     */
+    @PostMapping("/logout")
+    public ResponseEntity<ApiResponse<Void>> logout(@Valid @RequestBody RefreshTokenRequest request) {
+        userService.logout(request.refreshToken());
+        return ResponseEntity.ok(ApiResponse.ok());
     }
 }

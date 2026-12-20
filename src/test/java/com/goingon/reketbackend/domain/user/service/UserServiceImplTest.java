@@ -3,7 +3,7 @@ package com.goingon.reketbackend.domain.user.service;
 import com.goingon.reketbackend.domain.user.dto.request.LoginRequest;
 import com.goingon.reketbackend.domain.user.dto.request.SignUpRequest;
 import com.goingon.reketbackend.domain.user.dto.request.UpdateUserRequest;
-import com.goingon.reketbackend.domain.user.dto.response.LoginResponse;
+import com.goingon.reketbackend.domain.user.dto.response.TokenResponse;
 import com.goingon.reketbackend.domain.user.dto.response.UserResponse;
 import com.goingon.reketbackend.domain.user.entity.User;
 import com.goingon.reketbackend.domain.user.exception.UserErrorCode;
@@ -11,6 +11,7 @@ import com.goingon.reketbackend.domain.user.mapper.UserMapper;
 import com.goingon.reketbackend.global.exception.BusinessException;
 import com.goingon.reketbackend.global.exception.CommonErrorCode;
 import com.goingon.reketbackend.global.security.jwt.JwtProvider;
+import com.goingon.reketbackend.global.security.jwt.RefreshTokenStore;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -46,6 +47,9 @@ class UserServiceImplTest {
 
     @Mock
     private JwtProvider jwtProvider;
+
+    @Mock
+    private RefreshTokenStore refreshTokenStore;
 
     @InjectMocks
     private UserServiceImpl userService;
@@ -99,7 +103,7 @@ class UserServiceImplTest {
     }
 
     @Test
-    @DisplayName("이메일과 비밀번호가 맞으면 Access 토큰을 발급한다")
+    @DisplayName("이메일과 비밀번호가 맞으면 Access·Refresh 토큰을 발급한다")
     void login() {
         User user = mock(User.class);
         when(user.getUserId()).thenReturn(7L);
@@ -107,13 +111,17 @@ class UserServiceImplTest {
         given(userMapper.findByEmail("user@reket.com")).willReturn(Optional.of(user));
         given(passwordEncoder.matches("password1!", "hashed")).willReturn(true);
         given(jwtProvider.createAccessToken(7L)).willReturn("access-token");
-        given(jwtProvider.getAccessTokenExpirationSeconds()).willReturn(3600L);
+        given(jwtProvider.getAccessTokenExpirationSeconds()).willReturn(1800L);
+        given(refreshTokenStore.issue(7L)).willReturn("refresh-token");
+        given(refreshTokenStore.getExpirationSeconds()).willReturn(604800L);
 
-        LoginResponse response = userService.login(new LoginRequest("user@reket.com", "password1!"));
+        TokenResponse response = userService.login(new LoginRequest("user@reket.com", "password1!"));
 
         assertThat(response.accessToken()).isEqualTo("access-token");
         assertThat(response.tokenType()).isEqualTo("Bearer");
-        assertThat(response.expiresIn()).isEqualTo(3600L);
+        assertThat(response.expiresIn()).isEqualTo(1800L);
+        assertThat(response.refreshToken()).isEqualTo("refresh-token");
+        assertThat(response.refreshExpiresIn()).isEqualTo(604800L);
     }
 
     @Test
@@ -207,5 +215,56 @@ class UserServiceImplTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(CommonErrorCode.UNAUTHORIZED);
+    }
+
+    @Test
+    @DisplayName("유효한 Refresh 토큰이면 사용한 토큰을 꺼내(삭제) 새 Access·Refresh를 발급한다")
+    void reissue() {
+        given(refreshTokenStore.consume("old-refresh")).willReturn(Optional.of(7L));
+        given(userMapper.findById(7L)).willReturn(Optional.of(mock(User.class)));
+        given(jwtProvider.createAccessToken(7L)).willReturn("new-access");
+        given(refreshTokenStore.issue(7L)).willReturn("new-refresh");
+
+        TokenResponse response = userService.reissue("old-refresh");
+
+        assertThat(response.accessToken()).isEqualTo("new-access");
+        assertThat(response.refreshToken()).isEqualTo("new-refresh");
+        verify(refreshTokenStore).consume("old-refresh");
+    }
+
+    @Test
+    @DisplayName("없거나 만료·이미 사용된 Refresh 토큰이면 INVALID_REFRESH_TOKEN이고 새 토큰을 발급하지 않는다")
+    void reissueInvalidToken() {
+        given(refreshTokenStore.consume("unknown")).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userService.reissue("unknown"))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(UserErrorCode.INVALID_REFRESH_TOKEN);
+
+        verify(jwtProvider, never()).createAccessToken(any());
+        verify(refreshTokenStore, never()).issue(any());
+    }
+
+    @Test
+    @DisplayName("토큰의 사용자가 없거나 탈퇴했으면 INVALID_REFRESH_TOKEN이고 새 토큰을 발급하지 않는다")
+    void reissueUnknownUser() {
+        given(refreshTokenStore.consume("old-refresh")).willReturn(Optional.of(7L));
+        given(userMapper.findById(7L)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userService.reissue("old-refresh"))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(UserErrorCode.INVALID_REFRESH_TOKEN);
+
+        verify(refreshTokenStore, never()).issue(any());
+    }
+
+    @Test
+    @DisplayName("로그아웃하면 해당 Refresh 토큰만 삭제한다")
+    void logout() {
+        userService.logout("device-refresh");
+
+        verify(refreshTokenStore).revoke("device-refresh");
     }
 }

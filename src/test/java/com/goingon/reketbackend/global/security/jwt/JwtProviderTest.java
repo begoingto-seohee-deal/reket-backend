@@ -21,7 +21,7 @@ class JwtProviderTest {
     private static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
 
     private static JwtProvider provider(String secret, Instant now) {
-        return new JwtProvider(new JwtProperties(secret, EXPIRATION), Clock.fixed(now, ZONE));
+        return new JwtProvider(new JwtProperties(secret, EXPIRATION, Duration.ofDays(7)), Clock.fixed(now, ZONE));
     }
 
     @Test
