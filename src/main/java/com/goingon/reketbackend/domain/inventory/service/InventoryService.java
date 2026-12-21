@@ -36,6 +36,12 @@ public interface InventoryService {
     // 상품 등록 시 초기 재고 생성
     void initializeStock(Long productId, int initialStock);
 
+    /**
+     * 판매 시작 전 초기 재고 수정
+     * 호출하는 상위 서비스에서 판매 시작 여부를 검증해야 한다.
+     */
+    void updateInitialStock(Long productId, int initialStock);
+
     // 상품별 구매 가능 재고 조회
     int getAvailableStock(Long productId);
 

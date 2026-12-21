@@ -29,5 +29,11 @@ public enum InventoryEventType {
     ALLOCATION_EXPIRED,
 
     // 보류 재고 판매 가능 전환
-    PENDING_RELEASED
+    PENDING_RELEASED,
+
+    // 판매 시작 전 초기 재고 증가
+    INITIAL_STOCK_INCREASED,
+
+    // 판매 시작 전 초기 재고 감소
+    INITIAL_STOCK_DECREASED
 }
