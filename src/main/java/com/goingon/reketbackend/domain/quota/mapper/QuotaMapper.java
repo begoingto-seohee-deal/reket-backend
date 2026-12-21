@@ -13,6 +13,11 @@ public interface  QuotaMapper {
         @Param("userId") Long userId
     );
 
+    // 삭제되지 않은 상품 존재 여부 확인
+    Optional<Long> findActiveProductId(
+        @Param("productId") Long productId
+    );
+
     // 사용자별 구매 한도 데이터가 없으면 생성
     void insertIfAbsent(
         @Param("productId") Long productId,

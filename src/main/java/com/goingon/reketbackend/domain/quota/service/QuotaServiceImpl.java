@@ -48,7 +48,17 @@ public class QuotaServiceImpl implements QuotaService {
             quantity
         );
 
-        // 3. 구매 한도 초과 및 변경없을 시
+        // 3. 변경 실패 시 상품 존재 및 삭제 여부 확인
+        if (updatedRows == 0) {
+            quotaMapper.findActiveProductId(productId)
+                .orElseThrow(() ->
+                    new BusinessException(
+                        ProductErrorCode.PRODUCT_NOT_FOUND
+                    )
+                );
+        }
+
+        // 4. 구매 한도 초과 및 변경 행 수 검증
         validateUpdatedRows(
             updatedRows,
             QuotaErrorCode.PURCHASE_LIMIT_EXCEEDED

@@ -38,6 +38,15 @@
             product_id = product_id
     </insert>
 
+    <!-- 삭제되지 않은 상품 존재 여부 확인 -->
+    <select id="findActiveProductId" resultType="Long">
+        SELECT product_id
+        FROM products
+        WHERE product_id = #{productId}
+        AND is_deleted = FALSE
+        FOR SHARE
+    </select>
+
 
     <!-- 구매 한도 검증 및 대기 수량 증가 -->
     <update id="addWaiting">
