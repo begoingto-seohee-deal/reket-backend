@@ -121,27 +121,6 @@ public class InventoryServiceImpl implements InventoryService {
 
     }
 
-    // 재고 이동 수량 검증
-    private void validateQuantity(int quantity) {
-        if (quantity <= 0) {
-            throw new BusinessException(
-                InventoryErrorCode.INVALID_STOCK_QUANTITY
-            );
-        }
-    }
-
-    // 재고 이동 이력 저장
-    private void saveHistory(InventoryHistory history) {
-        int insertedRows = inventoryHistoryMapper.insert(history);
-
-        if (insertedRows != 1) {
-            throw new IllegalStateException(
-                "재고 이동 이력 저장 행 수가 올바르지 않습니다. "
-                    + "insertedRows=" + insertedRows
-            );
-        }
-    }
-
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void holdPendingStock(
@@ -288,6 +267,27 @@ public class InventoryServiceImpl implements InventoryService {
             afterProductId,
             limit
         );
+    }
+
+    // 재고 이동 수량 검증
+    private void validateQuantity(int quantity) {
+        if (quantity <= 0) {
+            throw new BusinessException(
+                InventoryErrorCode.INVALID_STOCK_QUANTITY
+            );
+        }
+    }
+
+    // 재고 이동 이력 저장
+    private void saveHistory(InventoryHistory history) {
+        int insertedRows = inventoryHistoryMapper.insert(history);
+
+        if (insertedRows != 1) {
+            throw new IllegalStateException(
+                "재고 이동 이력 저장 행 수가 올바르지 않습니다. "
+                    + "insertedRows=" + insertedRows
+            );
+        }
     }
 
     // 재고 변경 행 수 검증
