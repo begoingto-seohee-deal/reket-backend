@@ -23,8 +23,11 @@ public interface ProductService {
     List<ProductListResponse> getProductsByEventId(Long eventId);
 
     // 상품 정보 수정
-    void updateProduct(Long userId, Long productId, UpdateProductRequest request);
-
+    ProductDetailResponse updateProduct(
+        Long userId,
+        Long productId,
+        UpdateProductRequest request
+    );
     // 상품 논리 삭제
     void deleteProduct(Long userId, Long productId);
 

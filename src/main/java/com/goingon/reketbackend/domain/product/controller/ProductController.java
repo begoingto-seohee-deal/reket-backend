@@ -55,14 +55,16 @@ public class ProductController {
 
     // 상품 수정
     @PatchMapping("/products/{productId}")
-    public ApiResponse<Void> updateProduct(
+    public ApiResponse<ProductDetailResponse> updateProduct(
         @AuthenticationPrincipal Long userId,
         @PathVariable("productId") Long productId,
         @Valid @RequestBody UpdateProductRequest request
     ) {
-        productService.updateProduct(userId, productId, request);
-
-        return ok();
+        return ok(productService.updateProduct(
+            userId,
+            productId,
+            request
+        ));
     }
 
     // 상품 삭제

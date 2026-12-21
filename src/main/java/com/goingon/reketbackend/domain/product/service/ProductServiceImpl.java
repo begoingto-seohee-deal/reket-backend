@@ -134,7 +134,7 @@ public class ProductServiceImpl implements ProductService{
 
     @Override
     @Transactional
-    public void updateProduct(
+    public ProductDetailResponse updateProduct(
         Long userId,
         Long productId,
         UpdateProductRequest request
@@ -178,6 +178,9 @@ public class ProductServiceImpl implements ProductService{
                 request.initialStock()
             );
         }
+
+        // 변경된 상품 정보 반환
+        return getProductDetail(productId);
     }
 
 
