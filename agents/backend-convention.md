@@ -19,6 +19,7 @@ com.goingon.reketbackend
 │   ├── config                        # 공통 설정 (TimeConfig: Clock 빈 등)
 │   ├── exception                     # ErrorCode, CommonErrorCode, BusinessException, ErrorResponse, GlobalExceptionHandler
 │   ├── response                      # ApiResponse, PageResponse
+│   ├── time                          # 서버 기준 시각 API (GET /api/v1/time, Clock 기준, 화면 표시용)
 │   └── security                      # SecurityConfig, 인증/인가 실패 응답 처리, jwt(JwtProvider, JwtAuthenticationFilter)
 └── application
     └── facade                        # 다중 도메인 조율. 패키지만 있음, 사용은 합의 후
