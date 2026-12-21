@@ -187,10 +187,28 @@ class WaitlistServiceImplTest {
             given(inventoryService.lockByProductId(PRODUCT_ID)).willReturn(new StockSnapshot(0, 0));
             given(waitlistMapper.findByUserIdAndIdempotencyKey(USER_ID, KEY)).willReturn(Optional.empty());
             given(inventoryService.issueWaitlistSequence(PRODUCT_ID)).willReturn(1L);
-            given(waitlistMapper.insert(any())).willThrow(new DuplicateKeyException("uk_waitlists_idempotency"));
+            given(waitlistMapper.insert(any())).willThrow(new DuplicateKeyException(
+                    "Duplicate entry '1-key-1' for key 'waitlists.uk_waitlists_idempotency'"));
 
             assertErrorCode(() -> waitlistService.apply(USER_ID, request, KEY),
                     WaitlistErrorCode.IDEMPOTENCY_KEY_CONFLICT);
+        }
+
+        @Test
+        @DisplayName("저장 시 순번 UNIQUE 위반이면 멱등 키 충돌로 숨기지 않고 정합성 오류(IllegalStateException)로 던진다")
+        void duplicateSequenceOnInsert() {
+            given(inventoryService.lockByProductId(PRODUCT_ID)).willReturn(new StockSnapshot(0, 0));
+            given(waitlistMapper.findByUserIdAndIdempotencyKey(USER_ID, KEY)).willReturn(Optional.empty());
+            given(inventoryService.issueWaitlistSequence(PRODUCT_ID)).willReturn(7L);
+            DuplicateKeyException cause = new DuplicateKeyException(
+                    "Duplicate entry '10-7' for key 'waitlists.uk_waitlists_sequence'");
+            given(waitlistMapper.insert(any())).willThrow(cause);
+
+            assertThatThrownBy(() -> waitlistService.apply(USER_ID, request, KEY))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("productId=10")
+                    .hasMessageContaining("queueSequence=7")
+                    .hasCause(cause);
         }
     }
 

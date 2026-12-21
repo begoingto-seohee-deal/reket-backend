@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -20,6 +21,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -197,5 +199,35 @@ class WaitlistRealFlowTest {
 
         // 한도가 복구됐으므로 다시 5개까지 신청할 수 있다
         apply("key-2", PURCHASE_LIMIT).andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("순번 UNIQUE 위반은 멱등 키 충돌(409)이 아니라 500 INTERNAL_SERVER_ERROR로 응답한다")
+    void duplicateSequenceIsInternalError() throws Exception {
+        // 다음에 발급될 순번을 다른 행이 이미 쓰고 있는 정합성 깨진 상태를 만든다
+        insertWaitlistRow(nextSequence(), "other-key");
+
+        apply("seq-dup", 2)
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("INTERNAL_SERVER_ERROR"));
+    }
+
+    @Test
+    @DisplayName("실제 MySQL의 UNIQUE 위반 메시지에 제약 이름이 담겨 원인을 구분할 수 있다")
+    void duplicateKeyMessageContainsConstraintName() {
+        insertWaitlistRow(1L, "dup-key");
+
+        assertThatThrownBy(() -> insertWaitlistRow(2L, "dup-key"))
+                .isInstanceOf(DuplicateKeyException.class)
+                .hasMessageContaining("uk_waitlists_idempotency");
+        assertThatThrownBy(() -> insertWaitlistRow(1L, "another-key"))
+                .isInstanceOf(DuplicateKeyException.class)
+                .hasMessageContaining("uk_waitlists_sequence");
+    }
+
+    private void insertWaitlistRow(Long queueSequence, String idempotencyKey) {
+        jdbcTemplate.update("""
+                INSERT INTO waitlists (user_id, product_id, queue_sequence, requested_quantity, remaining_quantity, idempotency_key)
+                VALUES (?, ?, ?, 1, 1, ?)""", userId, productId, queueSequence, idempotencyKey);
     }
 }

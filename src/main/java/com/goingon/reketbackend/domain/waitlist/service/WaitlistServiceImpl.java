@@ -29,6 +29,8 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class WaitlistServiceImpl implements WaitlistService {
 
+    private static final String IDEMPOTENCY_UNIQUE_KEY = "uk_waitlists_idempotency";
+
     private final WaitlistMapper waitlistMapper;
     private final InventoryService inventoryService;
     private final QuotaService quotaService;
@@ -70,12 +72,26 @@ public class WaitlistServiceImpl implements WaitlistService {
         try {
             waitlistMapper.insert(waitlist);
         } catch (DuplicateKeyException e) {
-            // 같은 키로 다른 상품을 동시에 신청한 경우. 예외로 한도 변경까지 모두 롤백된다.
-            throw new BusinessException(WaitlistErrorCode.IDEMPOTENCY_KEY_CONFLICT);
+            throw translateDuplicateKey(e, productId, queueSequence);
         }
 
         // 자기 트랜잭션의 INSERT는 조회된다. created_at 등 DB 기본값을 응답에 담는다.
         return new WaitlistApplyResult(WaitlistResponse.from(findWaitlist(waitlist.getWaitlistId())), true);
+    }
+
+    /**
+     * waitlists의 UNIQUE 제약은 두 개라 위반한 제약 이름으로 원인을 구분한다. 어느 경우든 예외로 한도 변경까지 롤백된다.
+     * - uk_waitlists_idempotency: 같은 키로 다른 상품을 동시에 신청한 경우 → 409 IDEMPOTENCY_KEY_CONFLICT
+     * - 그 밖(uk_waitlists_sequence): 재고 행 잠금 아래에서는 생길 수 없는 순번 중복. 정합성 오류라 500으로 남긴다.
+     */
+    private RuntimeException translateDuplicateKey(DuplicateKeyException e, Long productId, long queueSequence) {
+        String message = e.getMostSpecificCause().getMessage();
+        if (message != null && message.contains(IDEMPOTENCY_UNIQUE_KEY)) {
+            return new BusinessException(WaitlistErrorCode.IDEMPOTENCY_KEY_CONFLICT);
+        }
+        return new IllegalStateException(
+                "대기 순번 중복 등 예상하지 못한 UNIQUE 위반: productId=%d, queueSequence=%d"
+                        .formatted(productId, queueSequence), e);
     }
 
     @Override
