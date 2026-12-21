@@ -96,8 +96,29 @@ public class ProductServiceImpl implements ProductService{
     }
 
     @Override
+    @Transactional
     public void deleteProduct(Long userId, Long productId) {
 
+        // 1. 재고·상품 잠금 및 소유권 검증
+        EventDetailResponse event =
+            lockProductAndValidateOwner(userId, productId);
+
+        // 2. 판매 시작 여부 검증
+        if (!LocalDateTime.now(clock).isBefore(event.getStartAt())) {
+            throw new BusinessException(
+                ProductErrorCode.PRODUCT_DELETE_RESTRICTED
+            );
+        }
+
+        // 3. 상품 논리 삭제
+        int updatedRows = productMapper.softDelete(productId);
+
+        // 4. 삭제 결과 검증
+        if (updatedRows != 1) {
+            throw new IllegalStateException(
+                "상품 삭제에 실패했습니다."
+            );
+        }
     }
 
     @Override
@@ -125,25 +146,11 @@ public class ProductServiceImpl implements ProductService{
             );
         }
 
-        // 2. 재고 배타적 잠금
-        inventoryService.lockByProductId(productId);
-
-        // 3. 상품 조회 및 배타적 잠금
-        Product product = productMapper.findByIdForUpdate(productId)
-            .orElseThrow(() ->
-                new BusinessException(
-                    ProductErrorCode.PRODUCT_NOT_FOUND
-                )
-            );
-
-        // 4. 판매 이벤트 조회
+        // 2. 재고·상품 잠금 및 소유권 검증
         EventDetailResponse event =
-            eventService.getEventDetail(product.getEventId());
+            lockProductAndValidateOwner(userId, productId);
 
-        // 5. 상점 소유자 검증
-        storeService.validateOwner(event.getStoreId(), userId);
-
-        // 6. 판매 시작 이후 수정 제한 검증
+        // 3. 판매 시작 이후 수정 제한 검증
         boolean saleStarted =
             !LocalDateTime.now(clock).isBefore(event.getStartAt());
 
@@ -153,7 +160,7 @@ public class ProductServiceImpl implements ProductService{
             );
         }
 
-        // 7. 상품 정보 수정
+        // 4. 상품 정보 수정
         if (request.hasProductChanges()) {
             int updatedRows = productMapper.update(productId, request);
 
@@ -164,12 +171,42 @@ public class ProductServiceImpl implements ProductService{
             }
         }
 
-        // 8. 초기 재고 수정
+        // 5. 초기 재고 수정
         if (request.initialStock() != null) {
             inventoryService.updateInitialStock(
                 productId,
                 request.initialStock()
             );
         }
+    }
+
+
+    /**
+     * 상품 수정 및 삭제를 위한 잠금과 소유권 검증
+     * 잠금 순서: inventories → products
+     */
+    private EventDetailResponse lockProductAndValidateOwner(
+        Long userId,
+        Long productId
+    ) {
+        // 1. 재고 배타적 잠금
+        inventoryService.lockByProductId(productId);
+
+        // 2. 상품 조회 및 배타적 잠금
+        Product product = productMapper.findByIdForUpdate(productId)
+            .orElseThrow(() ->
+                new BusinessException(
+                    ProductErrorCode.PRODUCT_NOT_FOUND
+                )
+            );
+
+        // 3. 판매 이벤트 조회
+        EventDetailResponse event =
+            eventService.getEventDetail(product.getEventId());
+
+        // 4. 상점 소유자 검증
+        storeService.validateOwner(event.getStoreId(), userId);
+
+        return event;
     }
 }
