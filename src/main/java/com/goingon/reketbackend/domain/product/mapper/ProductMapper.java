@@ -16,6 +16,7 @@ public interface ProductMapper {
     int insert(Product product);
 
     Optional<ProductDetailResponse> findDetailById(@Param("productId") Long productId);
-
+    // 상품 존재 여부 확인 및 공유 잠금 획득
+    Optional<Long> findActiveProductIdForShare(@Param("productId") Long productId    );
     List<ProductListResponse> findByEventId(@Param("eventId") Long eventId);
 }

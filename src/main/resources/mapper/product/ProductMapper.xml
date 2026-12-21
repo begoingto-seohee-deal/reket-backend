@@ -12,8 +12,15 @@
 
     <sql id="productWithStock">
         FROM products p
-        INNER JOIN inventories i ON i.product_id = p.product_id
+        INNER JOIN inventories i
+            ON i.product_id = p.product_id
+        INNER JOIN sale_events e
+            ON e.event_id = p.event_id
+        INNER JOIN stores s
+            ON s.store_id = e.store_id
         WHERE p.is_deleted = FALSE
+            AND e.is_deleted = FALSE
+            AND s.is_deleted = FALSE
     </sql>
 
     <select id="findDetailById"
@@ -33,4 +40,13 @@
         ORDER BY p.product_id ASC
     </select>
 
+
+    <!-- 상품 존재 여부 확인 및 공유 잠금 획득 -->
+    <select id="findActiveProductIdForShare" resultType="Long">
+        SELECT product_id
+        FROM products
+        WHERE product_id = #{productId}
+        AND is_deleted = FALSE
+        FOR SHARE
+    </select>
 </mapper>
