@@ -9,6 +9,7 @@ import com.goingon.reketbackend.domain.inventory.mapper.InventoryHistoryMapper;
 import com.goingon.reketbackend.domain.inventory.mapper.InventoryMapper;
 import com.goingon.reketbackend.global.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -278,14 +279,19 @@ public class InventoryServiceImpl implements InventoryService {
         }
     }
 
-    // 재고 이동 이력 저장
     private void saveHistory(InventoryHistory history) {
-        int insertedRows = inventoryHistoryMapper.insert(history);
+        try {
+            int insertedRows = inventoryHistoryMapper.insert(history);
 
-        if (insertedRows != 1) {
-            throw new IllegalStateException(
-                "재고 이동 이력 저장 행 수가 올바르지 않습니다. "
-                    + "insertedRows=" + insertedRows
+            if (insertedRows != 1) {
+                throw new IllegalStateException(
+                    "재고 이동 이력 저장 행 수가 올바르지 않습니다. "
+                        + "insertedRows=" + insertedRows
+                );
+            }
+        } catch (DuplicateKeyException e) {
+            throw new BusinessException(
+                InventoryErrorCode.DUPLICATE_STOCK_MOVEMENT
             );
         }
     }

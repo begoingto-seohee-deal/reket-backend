@@ -42,6 +42,11 @@ public enum InventoryErrorCode implements ErrorCode {
         "확정된 재고가 부족합니다."
     ),
 
+    // 중복 재고 이동
+    DUPLICATE_STOCK_MOVEMENT(
+        HttpStatus.CONFLICT,
+        "이미 처리된 재고 이동입니다."
+    ),
 
     // 재고 변경 실패
     INVENTORY_UPDATE_FAILED(

@@ -1,15 +1,14 @@
 package com.goingon.reketbackend.domain.inventory.service;
 
+import com.goingon.reketbackend.domain.inventory.exception.InventoryErrorCode;
 import com.goingon.reketbackend.domain.inventory.service.InventoryService.ReleaseReason;
 import com.goingon.reketbackend.domain.inventory.support.InventoryQuotaFixture;
+import com.goingon.reketbackend.global.exception.BusinessException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.IllegalTransactionStateException;
-
-import java.sql.SQLException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -97,13 +96,13 @@ class InventoryQuotaTransactionTest extends InventoryQuotaFixture {
         assertStock(10, 3, 0, 0, 7);
 
         // When
-        DuplicateKeyException duplicate = assertThrows(DuplicateKeyException.class, release::run);
+        BusinessException exception =
+            assertThrows(BusinessException.class, release::run);
 
         // Then
-        assertThat(duplicate.getMostSpecificCause()).isInstanceOfSatisfying(SQLException.class, sql -> {
-            assertThat(sql.getErrorCode()).isEqualTo(1062);
-            assertThat(sql.getMessage()).contains("uk_histories_movement");
-        });
+        assertThat(exception.getErrorCode())
+            .isEqualTo(InventoryErrorCode.DUPLICATE_STOCK_MOVEMENT);
+
         tx.executeWithoutResult(status -> {
             assertStock(10, 3, 0, 0, 7);
             assertThat(historyCount()).isOne();
