@@ -3,10 +3,10 @@ package com.goingon.reketbackend.domain.waitlist.controller;
 import com.goingon.reketbackend.TestcontainersConfiguration;
 import com.goingon.reketbackend.domain.inventory.service.InventoryService;
 import com.goingon.reketbackend.domain.inventory.service.InventoryService.StockSnapshot;
+import com.goingon.reketbackend.domain.quota.exception.QuotaErrorCode;
 import com.goingon.reketbackend.domain.quota.service.QuotaService;
 import com.goingon.reketbackend.domain.user.entity.User;
 import com.goingon.reketbackend.domain.user.mapper.UserMapper;
-import com.goingon.reketbackend.domain.waitlist.TestQuotaErrorCode;
 import com.goingon.reketbackend.domain.waitlist.entity.Waitlist;
 import com.goingon.reketbackend.domain.waitlist.entity.WaitlistStatus;
 import com.goingon.reketbackend.domain.waitlist.mapper.WaitlistMapper;
@@ -259,8 +259,7 @@ class WaitlistControllerTest {
     @Test
     @DisplayName("한도 초과면 409 PURCHASE_LIMIT_EXCEEDED이고 저장하지 않는다")
     void purchaseLimitExceeded() throws Exception {
-        // TODO QuotaErrorCode.PURCHASE_LIMIT_EXCEEDED로 교체 (#16)
-        willThrow(new BusinessException(TestQuotaErrorCode.PURCHASE_LIMIT_EXCEEDED))
+        willThrow(new BusinessException(QuotaErrorCode.PURCHASE_LIMIT_EXCEEDED))
                 .given(quotaService).addWaiting(productId, userId, 6);
 
         apply(bearer, "key-1", productId, 6)

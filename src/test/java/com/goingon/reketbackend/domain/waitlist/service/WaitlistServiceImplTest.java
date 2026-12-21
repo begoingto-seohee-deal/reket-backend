@@ -2,8 +2,8 @@ package com.goingon.reketbackend.domain.waitlist.service;
 
 import com.goingon.reketbackend.domain.inventory.service.InventoryService;
 import com.goingon.reketbackend.domain.inventory.service.InventoryService.StockSnapshot;
+import com.goingon.reketbackend.domain.quota.exception.QuotaErrorCode;
 import com.goingon.reketbackend.domain.quota.service.QuotaService;
-import com.goingon.reketbackend.domain.waitlist.TestQuotaErrorCode;
 import com.goingon.reketbackend.domain.waitlist.dto.request.WaitlistApplyRequest;
 import com.goingon.reketbackend.domain.waitlist.dto.response.WaitlistApplyResult;
 import com.goingon.reketbackend.domain.waitlist.dto.response.WaitlistResponse;
@@ -143,12 +143,11 @@ class WaitlistServiceImplTest {
         void quotaExceeded() {
             given(inventoryService.lockByProductId(PRODUCT_ID)).willReturn(new StockSnapshot(0, 0));
             given(waitlistMapper.findByUserIdAndIdempotencyKey(USER_ID, KEY)).willReturn(Optional.empty());
-            // TODO QuotaErrorCode.PURCHASE_LIMIT_EXCEEDED로 교체 (#16)
-            willThrow(new BusinessException(TestQuotaErrorCode.PURCHASE_LIMIT_EXCEEDED))
+            willThrow(new BusinessException(QuotaErrorCode.PURCHASE_LIMIT_EXCEEDED))
                     .given(quotaService).addWaiting(PRODUCT_ID, USER_ID, 3);
 
             assertErrorCode(() -> waitlistService.apply(USER_ID, request, KEY),
-                    TestQuotaErrorCode.PURCHASE_LIMIT_EXCEEDED);
+                    QuotaErrorCode.PURCHASE_LIMIT_EXCEEDED);
 
             verify(inventoryService, never()).issueWaitlistSequence(anyLong());
             verify(waitlistMapper, never()).insert(any());
