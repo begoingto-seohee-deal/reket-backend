@@ -28,4 +28,7 @@ public interface ProductMapper {
 
     // 상품 정보 부분 수정
     int update(@Param("productId") Long productId, @Param("request") UpdateProductRequest request);
+
+    // 상품 논리 삭제
+    int softDelete(@Param("productId") Long productId);
 }

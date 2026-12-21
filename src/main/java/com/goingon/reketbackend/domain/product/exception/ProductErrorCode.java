@@ -26,6 +26,11 @@ public enum ProductErrorCode implements ErrorCode {
     PRODUCT_UPDATE_RESTRICTED(
         HttpStatus.CONFLICT,
         "판매 시작 이후에는 가격, 재고, 구매 한도를 변경할 수 없습니다."
+    ),
+
+    PRODUCT_DELETE_RESTRICTED(
+        HttpStatus.CONFLICT,
+        "판매 시작 이후에는 상품을 삭제할 수 없습니다."
     );
 
     private final HttpStatus httpStatus;

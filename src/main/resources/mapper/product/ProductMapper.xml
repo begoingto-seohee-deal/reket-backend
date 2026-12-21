@@ -92,4 +92,12 @@
         WHERE product_id = #{productId}
         AND is_deleted = FALSE
     </update>
+
+    <!-- 상품 논리 삭제 -->
+    <update id="softDelete">
+        UPDATE products
+        SET is_deleted = TRUE
+        WHERE product_id = #{productId}
+        AND is_deleted = FALSE
+    </update>
 </mapper>
