@@ -471,6 +471,29 @@ class InventoryServiceImplTest {
         verifyNoInteractions(inventoryMapper, historyMapper);
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {0, -1})
+    @DisplayName("초기 재고 수정 수량이 양수가 아니면 잠금과 이력 저장을 건너뛴다")
+    void invalidInitialStockUpdate(int quantity) {
+        BusinessException error = assertThrows(BusinessException.class,
+            () -> inventoryService.updateInitialStock(PRODUCT_ID, quantity));
+
+        assertEquals(InventoryErrorCode.INVALID_STOCK_QUANTITY, error.getErrorCode());
+        verifyNoInteractions(inventoryMapper, historyMapper);
+    }
+
+    @Test
+    @DisplayName("같은 초기 재고를 요청하면 변경 SQL과 이력 저장을 호출하지 않는다")
+    void unchangedInitialStock() {
+        when(inventoryMapper.findByProductIdForUpdate(PRODUCT_ID)).thenReturn(Optional.of(inventory));
+        when(inventory.getTotalStock()).thenReturn(10);
+
+        inventoryService.updateInitialStock(PRODUCT_ID, 10);
+
+        verify(inventoryMapper, never()).updateInitialStock(PRODUCT_ID, 10);
+        verifyNoInteractions(historyMapper);
+    }
+
     private void assertHistory(
         InventoryState from, InventoryState to, int quantity, Long allocationId,
         InventoryEventType eventType, String movementKey
