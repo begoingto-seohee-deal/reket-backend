@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -82,6 +83,7 @@ class QuotaServiceImplTest {
 
         // Then
         verify(quotaMapper).addWaiting(PRODUCT_ID, USER_ID, 3);
+        verifyNoMoreInteractions(quotaMapper);
     }
 
     @ParameterizedTest
@@ -98,10 +100,11 @@ class QuotaServiceImplTest {
     }
 
     @Test
-    @DisplayName("대기 수량 증가 시 변경된 행이 없으면 구매 한도 초과 예외가 발생한다")
-    void addWaiting_noRowsUpdated() {
+    @DisplayName("대기 증가가 0건이고 활성 상품이면 구매 한도 초과로 처리한다")
+    void addWaiting_activeProductOverLimit() {
         // Given
         when(quotaMapper.addWaiting(PRODUCT_ID, USER_ID, 3)).thenReturn(0);
+        when(quotaMapper.findActiveProductId(PRODUCT_ID)).thenReturn(Optional.of(PRODUCT_ID));
 
         // When
         BusinessException exception = assertThrows(BusinessException.class,
@@ -109,6 +112,23 @@ class QuotaServiceImplTest {
 
         // Then
         assertEquals(QuotaErrorCode.PURCHASE_LIMIT_EXCEEDED, exception.getErrorCode());
+        verify(quotaMapper).findActiveProductId(PRODUCT_ID);
+    }
+
+    @Test
+    @DisplayName("대기 증가가 0건이고 삭제 또는 미존재로 활성 상품이 없으면 상품 미존재로 처리한다")
+    void addWaiting_productNotFound() {
+        // Given
+        when(quotaMapper.addWaiting(PRODUCT_ID, USER_ID, 3)).thenReturn(0);
+        when(quotaMapper.findActiveProductId(PRODUCT_ID)).thenReturn(Optional.empty());
+
+        // When
+        BusinessException exception = assertThrows(BusinessException.class,
+            () -> quotaService.addWaiting(PRODUCT_ID, USER_ID, 3));
+
+        // Then
+        assertEquals(ProductErrorCode.PRODUCT_NOT_FOUND, exception.getErrorCode());
+        verify(quotaMapper).findActiveProductId(PRODUCT_ID);
     }
 
     @Test
@@ -119,6 +139,8 @@ class QuotaServiceImplTest {
 
         // When & Then
         assertThrows(IllegalStateException.class, () -> quotaService.addWaiting(PRODUCT_ID, USER_ID, 3));
+        verify(quotaMapper).addWaiting(PRODUCT_ID, USER_ID, 3);
+        verifyNoMoreInteractions(quotaMapper);
     }
 
     @Test

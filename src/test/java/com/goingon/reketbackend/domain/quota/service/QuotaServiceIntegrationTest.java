@@ -3,17 +3,24 @@ package com.goingon.reketbackend.domain.quota.service;
 import com.goingon.reketbackend.domain.inventory.support.InventoryQuotaFixture;
 import com.goingon.reketbackend.domain.product.exception.ProductErrorCode;
 import com.goingon.reketbackend.domain.quota.exception.QuotaErrorCode;
+import com.goingon.reketbackend.domain.quota.mapper.QuotaMapper;
 import com.goingon.reketbackend.global.exception.BusinessException;
+import com.goingon.reketbackend.global.exception.ErrorCode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.function.IntConsumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class QuotaServiceIntegrationTest extends InventoryQuotaFixture {
@@ -100,14 +107,91 @@ class QuotaServiceIntegrationTest extends InventoryQuotaFixture {
     }
 
     @Test
-    @DisplayName("삭제된 상품은 한도가 남아도 대기 수량 증가가 차단된다")
+    @DisplayName("삭제 상품은 한도가 남아도 상품 미존재로 거절하고 수량을 유지한다")
     void rejectWaitingOnDeletedProduct() {
         seedQuota(1, 1, 1);
         deleteProduct();
         assertQuota(1, 1, 1);
 
-        assertRejected(QuotaErrorCode.PURCHASE_LIMIT_EXCEEDED, () -> quota.addWaiting(productId, userId, 1));
+        assertRejected(ProductErrorCode.PRODUCT_NOT_FOUND, () -> quota.addWaiting(productId, userId, 1));
         assertQuota(1, 1, 1);
+    }
+
+    @Test
+    @DisplayName("상품 행 자체가 없는 경우 대기 증가 실패를 한도 초과로 처리하지 않는다")
+    void rejectWaitingOnMissingProduct() {
+        // 존재하지 않는 상품은 FK상 한도 행도 만들 수 없어 증가 메서드의 실패 분기만 호출한다.
+        BusinessException error = assertThrows(BusinessException.class, () ->
+            tx.executeWithoutResult(status -> quota.addWaiting(-productId, userId, 1)));
+
+        assertThat(error.getErrorCode()).isEqualTo(ProductErrorCode.PRODUCT_NOT_FOUND);
+    }
+
+    @Test
+    @DisplayName("활성 상품 조회는 공유 잠금을 허용하고 커밋까지 다른 연결의 배타적 잠금을 막는다")
+    void activeProductReadHoldsSharedLock(@Autowired QuotaMapper mapper) throws SQLException {
+        // Given: 다른 UPDATE의 잠금이 섞이지 않도록 조회만 실행한다.
+        try (Connection other = jdbc.getDataSource().getConnection()) {
+            other.setAutoCommit(false);
+
+            // When
+            tx.executeWithoutResult(status -> {
+                assertThat(mapper.findActiveProductId(productId)).contains(productId);
+                SQLException blocked = assertThrows(SQLException.class, () -> probeProduct(other, true));
+                assertThat(blocked.getErrorCode()).isEqualTo(3572);
+                assertDoesNotThrow(() -> probeProduct(other, false));
+            });
+
+            // Then: 두 번째 연결의 공유 잠금을 제거한 뒤 배타적 잠금을 다시 시도한다.
+            other.rollback();
+            probeProduct(other, true);
+            other.rollback();
+        }
+    }
+
+    private void probeProduct(Connection connection, boolean exclusive) throws SQLException {
+        String sql = "SELECT product_id FROM products WHERE product_id = ? "
+            + (exclusive ? "FOR UPDATE NOWAIT" : "FOR SHARE NOWAIT");
+        try (var statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, productId);
+            try (var rows = statement.executeQuery()) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getLong(1)).isEqualTo(productId);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("반복 읽기 스냅샷이 있어도 대기 증가 실패 시 다른 트랜잭션이 커밋한 삭제를 확인한다")
+    void detectCommittedDeletionAfterSnapshot() {
+        // Given
+        seedQuota(1, 1, 1);
+        var reader = new TransactionTemplate(tx.getTransactionManager());
+        reader.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        var writer = new TransactionTemplate(tx.getTransactionManager());
+        writer.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+        // When
+        BusinessException error = assertThrows(BusinessException.class, () -> reader.executeWithoutResult(status -> {
+            assertThat(isDeleted()).isFalse();
+            writer.executeWithoutResult(inner -> deleteProduct());
+            // 일반 SELECT는 여전히 삭제 전 스냅샷을 본다.
+            assertThat(isDeleted()).isFalse();
+            inventory.lockByProductId(productId);
+            quota.lockOrCreate(productId, userId);
+            quota.addWaiting(productId, userId, 1);
+        }));
+
+        // Then
+        assertThat(error.getErrorCode()).isEqualTo(ProductErrorCode.PRODUCT_NOT_FOUND);
+        tx.executeWithoutResult(status -> {
+            assertThat(isDeleted()).isTrue();
+            assertQuota(1, 1, 1);
+        });
+    }
+
+    private boolean isDeleted() {
+        return jdbc.queryForObject("SELECT is_deleted FROM products WHERE product_id = ?", Boolean.class, productId);
     }
 
     @Test
@@ -152,7 +236,7 @@ class QuotaServiceIntegrationTest extends InventoryQuotaFixture {
         assertQuota(1, 0, 1);
     }
 
-    private void assertRejected(QuotaErrorCode expected, Runnable action) {
+    private void assertRejected(ErrorCode expected, Runnable action) {
         BusinessException error = assertThrows(BusinessException.class, () -> withQuotaLock(action));
         assertThat(error.getErrorCode()).isEqualTo(expected);
     }
