@@ -39,7 +39,9 @@ public class SecurityConfig {
             "/api/v1/stores",
             "/api/v1/stores/*",
             "/api/v1/events",
-            "/api/v1/events/{eventId}"
+            "/api/v1/events/{eventId}",
+            "/api/v1/events/{eventId}/products",
+            "/api/v1/products/{productId}"
     };
 
     private final JsonAuthenticationEntryPoint authenticationEntryPoint;
