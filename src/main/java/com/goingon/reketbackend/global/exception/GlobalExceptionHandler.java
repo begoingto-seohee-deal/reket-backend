@@ -1,8 +1,9 @@
 package com.goingon.reketbackend.global.exception;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.ResponseEntity;
-import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -58,28 +59,6 @@ public class GlobalExceptionHandler {
     }
 
     /**
-     * Redis·DB 등 저장소에 연결할 수 없거나 응답이 없는 경우(예: Redis 장애 중 로그인·재발급·로그아웃).
-     * 사용자 입력 문제가 아니므로 503으로 응답해 프론트가 재로그인이 아니라 재시도를 안내하게 한다.
-     * <p>
-     * {@code @Transactional} 메서드는 SQL 실행 전에 트랜잭션을 시작하며 DB 연결을 가져오므로,
-     * DB 장애는 대부분 {@link CannotCreateTransactionException}으로 온다. (#22)
-     */
-    @ExceptionHandler({
-            DataAccessResourceFailureException.class,
-            QueryTimeoutException.class,
-            CannotCreateTransactionException.class
-    })
-    public ResponseEntity<ErrorResponse> handleStorageUnavailable(RuntimeException e) {
-        ErrorCode errorCode = CommonErrorCode.SERVICE_UNAVAILABLE;
-
-        log.error("[{}] 저장소 연결 실패: {}", errorCode.getCode(), e.getMessage());
-
-        return ResponseEntity
-                .status(errorCode.getHttpStatus())
-                .body(ErrorResponse.of(errorCode));
-    }
-
-    /**
      * 내부 서비스 호출 규약 위반 및 데이터 정합성 오류
      * 내부 오류의 상세 내용은 응답에 노출하지 않는다.
      */
@@ -93,6 +72,24 @@ public class GlobalExceptionHandler {
         log.warn("[{}] {}",
             errorCode.getCode(),
             e.getMessage());
+
+        return ResponseEntity
+            .status(errorCode.getHttpStatus())
+            .body(ErrorResponse.of(errorCode));
+    }
+
+    /**
+     * Redis·DB 등 저장소에 연결할 수 없거나 응답이 없는 경우.
+     * 사용자 입력 문제가 아니므로 503으로 응답한다.
+     */
+    @ExceptionHandler({
+        DataAccessResourceFailureException.class,
+        QueryTimeoutException.class
+    })
+    public ResponseEntity<ErrorResponse> handleStorageUnavailable(RuntimeException e) {
+        ErrorCode errorCode = CommonErrorCode.SERVICE_UNAVAILABLE;
+
+        log.error("[{}] 서버 내부 오류가 발생했습니다.", errorCode.getCode(), e);
 
         return ResponseEntity
             .status(errorCode.getHttpStatus())
