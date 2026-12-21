@@ -12,6 +12,18 @@ spring:
   jackson:
     time-zone: Asia/Seoul
 
+  # 저장소 장애 시 빨리 실패하기(fail fast). 기본값(DB 30초)이면 장애 중 요청 스레드가 30초씩 묶인다.
+  # 너무 짧으면 정상 상황에서도 트래픽이 몰려 커넥션 풀이 꽉 찼을 때 대기 요청이 실패하므로 k6 부하 테스트로 조정한다. (#22)
+  datasource:
+    hikari:
+      connection-timeout: 3000   # 커넥션 풀에서 연결을 기다리는 최대 시간(ms)
+      validation-timeout: 2000   # 연결이 살아 있는지 확인하는 최대 시간(ms), connection-timeout보다 작아야 한다
+
+  data:
+    redis:
+      connect-timeout: 2s        # Redis 연결 시도 최대 시간
+      timeout: 2s                # Redis 명령 응답 최대 시간
+
 mybatis:
   mapper-locations: classpath:mapper/**/*.xml
   type-aliases-package: com.goingon.reketbackend.domain.*.entity
@@ -23,4 +35,5 @@ server:
 
 jwt:
   secret: ${JWT_SECRET}
-  access-token-expiration: 3600000
+  access-token-expiration: 30m
+  refresh-token-expiration: 7d

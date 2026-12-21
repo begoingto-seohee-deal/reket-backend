@@ -1,6 +1,7 @@
 package com.goingon.reketbackend.global.security;
 
 import com.goingon.reketbackend.global.exception.CommonErrorCode;
+import com.goingon.reketbackend.global.security.jwt.JwtAuthenticationFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +21,10 @@ public class JsonAuthenticationEntryPoint implements AuthenticationEntryPoint {
     public void commence(HttpServletRequest request,
                          HttpServletResponse response,
                          AuthenticationException authException) throws IOException {
-        errorResponseWriter.write(response, CommonErrorCode.UNAUTHORIZED);
+        // 토큰 문제(401)와 인증 서비스 장애(503)를 구분해 프론트가 재로그인 대신 재시도를 안내하게 한다.
+        boolean authServiceUnavailable =
+                Boolean.TRUE.equals(request.getAttribute(JwtAuthenticationFilter.AUTH_SERVICE_UNAVAILABLE_ATTRIBUTE));
+        errorResponseWriter.write(response,
+                authServiceUnavailable ? CommonErrorCode.SERVICE_UNAVAILABLE : CommonErrorCode.UNAUTHORIZED);
     }
 }

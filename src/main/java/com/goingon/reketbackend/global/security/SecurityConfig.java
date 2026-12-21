@@ -1,5 +1,6 @@
 package com.goingon.reketbackend.global.security;
 
+import com.goingon.reketbackend.global.security.jwt.AccessTokenBlacklist;
 import com.goingon.reketbackend.global.security.jwt.JwtAuthenticationFilter;
 import com.goingon.reketbackend.global.security.jwt.JwtProperties;
 import com.goingon.reketbackend.global.security.jwt.JwtProvider;
@@ -44,6 +45,7 @@ public class SecurityConfig {
     private final JsonAuthenticationEntryPoint authenticationEntryPoint;
     private final JsonAccessDeniedHandler accessDeniedHandler;
     private final JwtProvider jwtProvider;
+    private final AccessTokenBlacklist accessTokenBlacklist;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -61,7 +63,7 @@ public class SecurityConfig {
                 .exceptionHandling(exception -> exception
                         .authenticationEntryPoint(authenticationEntryPoint)
                         .accessDeniedHandler(accessDeniedHandler))
-                .addFilterBefore(new JwtAuthenticationFilter(jwtProvider),
+                .addFilterBefore(new JwtAuthenticationFilter(jwtProvider, accessTokenBlacklist),
                         UsernamePasswordAuthenticationFilter.class);
 
         return http.build();

@@ -3,14 +3,16 @@ package com.goingon.reketbackend.domain.user.service;
 import com.goingon.reketbackend.domain.user.dto.request.LoginRequest;
 import com.goingon.reketbackend.domain.user.dto.request.SignUpRequest;
 import com.goingon.reketbackend.domain.user.dto.request.UpdateUserRequest;
-import com.goingon.reketbackend.domain.user.dto.response.LoginResponse;
+import com.goingon.reketbackend.domain.user.dto.response.TokenResponse;
 import com.goingon.reketbackend.domain.user.dto.response.UserResponse;
 import com.goingon.reketbackend.domain.user.entity.User;
 import com.goingon.reketbackend.domain.user.exception.UserErrorCode;
 import com.goingon.reketbackend.domain.user.mapper.UserMapper;
 import com.goingon.reketbackend.global.exception.BusinessException;
 import com.goingon.reketbackend.global.exception.CommonErrorCode;
+import com.goingon.reketbackend.global.security.jwt.AccessTokenBlacklist;
 import com.goingon.reketbackend.global.security.jwt.JwtProvider;
+import com.goingon.reketbackend.global.security.jwt.RefreshTokenStore;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -24,6 +26,8 @@ public class UserServiceImpl implements UserService {
     private final UserMapper userMapper;
     private final PasswordEncoder passwordEncoder;
     private final JwtProvider jwtProvider;
+    private final RefreshTokenStore refreshTokenStore;
+    private final AccessTokenBlacklist accessTokenBlacklist;
 
     @Override
     @Transactional
@@ -54,7 +58,7 @@ public class UserServiceImpl implements UserService {
      */
     @Override
     @Transactional(readOnly = true)
-    public LoginResponse login(LoginRequest request) {
+    public TokenResponse login(LoginRequest request) {
         User user = userMapper.findByEmail(request.email())
                 .orElseThrow(() -> new BusinessException(UserErrorCode.INVALID_CREDENTIALS));
 
@@ -62,10 +66,38 @@ public class UserServiceImpl implements UserService {
             throw new BusinessException(UserErrorCode.INVALID_CREDENTIALS);
         }
 
-        return LoginResponse.bearer(
-                jwtProvider.createAccessToken(user.getUserId()),
-                jwtProvider.getAccessTokenExpirationSeconds()
-        );
+        return issueTokens(user.getUserId());
+    }
+
+    /**
+     * Refresh 토큰으로 Access·Refresh를 다시 발급한다.
+     * 사용한 Refresh 토큰은 꺼내는 순간 삭제된다(rotation). 없거나 만료·이미 쓴 토큰이면 401.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public TokenResponse reissue(String refreshToken) {
+        Long userId = refreshTokenStore.consume(refreshToken)
+                .orElseThrow(() -> new BusinessException(UserErrorCode.INVALID_REFRESH_TOKEN));
+
+        // 탈퇴·없는 사용자에게는 재발급하지 않는다. (사용한 토큰은 이미 삭제됨)
+        if (userMapper.findById(userId).isEmpty()) {
+            throw new BusinessException(UserErrorCode.INVALID_REFRESH_TOKEN);
+        }
+        return issueTokens(userId);
+    }
+
+    /**
+     * 이 기기만 로그아웃한다.
+     * Refresh 토큰을 삭제하고, 요청의 Access 토큰은 남은 유효 시간 동안 블랙리스트에 올려 즉시 사용할 수 없게 한다.
+     * Access 토큰이 없거나 이미 만료·위조된 경우에는 Refresh만 삭제한다.
+     */
+    @Override
+    public void logout(String refreshToken, String accessToken) {
+        refreshTokenStore.revoke(refreshToken);
+
+        if (accessToken != null) {
+            jwtProvider.parse(accessToken).ifPresent(accessTokenBlacklist::add);
+        }
     }
 
     @Override
@@ -86,6 +118,15 @@ public class UserServiceImpl implements UserService {
         }
 
         return UserResponse.from(user);
+    }
+
+    private TokenResponse issueTokens(Long userId) {
+        return TokenResponse.bearer(
+                jwtProvider.createAccessToken(userId),
+                jwtProvider.getAccessTokenExpirationSeconds(),
+                refreshTokenStore.issue(userId),
+                refreshTokenStore.getExpirationSeconds()
+        );
     }
 
     /**
