@@ -14,13 +14,24 @@
 - @Transactional은 Spring 프록시 경계를 고려한다. self-invocation, 예외 삼키기, 무분별한 REQUIRES_NEW 금지.
 - 교차 도메인 순환 의존성이 생기면 공동 합의 후 Facade/Application Service로 조율한다.
 
-## 락 획득 순서 (2026-12-15 A/B 합의)
+## 락 획득 순서 (2026-12-21 A/B 합의)
 
-- 테이블 간 순서: `inventories` → `user_product_quotas` → `orders`/`order_items` → `waitlists` → `stock_allocations`. 임의 순서로 구현 금지.
+- 테이블 간 잠금 순서:
+  inventories → products → user_product_quotas
+  → orders/order_items → waitlists → stock_allocations
+
 - 같은 테이블 안에서는 키 오름차순: inventories는 product_id, quotas는 (product_id, user_id), orders는 order_id, waitlists는 queue_sequence, stock_allocations는 allocation_id.
 - 역방향 획득 금지, 중간 단계 건너뛰기는 허용한다. 이미 잡은 행은 순서와 무관하게 다시 UPDATE할 수 있다.
 - 재고·한도·대기·배정을 변경하는 트랜잭션은 해당 상품의 inventories 행 락을 가장 먼저 획득한다. (상품 단위 직렬화)
 - 락 획득 후에도 조건부 UPDATE로 상태·수량을 다시 검증하고 영향 행 수를 확인한다.
+
+### 재고 이동 중복 처리 정책 (2026-12-21 A/B 합의)
+
+- 상위 서비스는 재고 잠금 획득 이후 최신 업무 상태를 재검증한다.
+- 이미 처리된 작업이라면 후속 작업을 포함하여 전체 처리를 종료한다.
+- inventory_histories의 movement_key UNIQUE 제약조건을
+  중복 재고 이동에 대한 최종 방어 수단으로 유지한다.
+- 중복 키 예외 발생 시 동일 트랜잭션의 변경 사항을 모두 롤백한다.
 
 ## 반환 재고와 배정 트리거 (2026-12-15 A/B 합의)
 
