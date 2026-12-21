@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.goingon.reketbackend.domain.product.mapper.ProductMapper">
+
+    <insert id="insert" parameterType="Product" useGeneratedKeys="true" keyProperty="productId">
+        INSERT INTO products (event_id, name, description, image_url, price, purchase_limit)
+        VALUES (#{eventId}, #{name}, #{description}, #{imageUrl}, #{price}, #{purchaseLimit})
+    </insert>
+
+    <sql id="productWithStock">
+        FROM products p
+        INNER JOIN inventories i ON i.product_id = p.product_id
+        WHERE p.is_deleted = FALSE
+    </sql>
+
+    <select id="findDetailById"
+            resultType="com.goingon.reketbackend.domain.product.dto.response.ProductDetailResponse">
+        SELECT p.product_id, p.event_id, p.name, p.description, p.image_url,
+               p.price, p.purchase_limit, i.available_stock
+        <include refid="productWithStock"/>
+          AND p.product_id = #{productId}
+    </select>
+
+    <select id="findByEventId"
+            resultType="com.goingon.reketbackend.domain.product.dto.response.ProductListResponse">
+        SELECT p.product_id, p.event_id, p.name, p.image_url,
+               p.price, p.purchase_limit, i.available_stock
+        <include refid="productWithStock"/>
+          AND p.event_id = #{eventId}
+        ORDER BY p.product_id ASC
+    </select>
+
+</mapper>
