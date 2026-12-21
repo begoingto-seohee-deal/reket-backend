@@ -55,4 +55,25 @@ public class GlobalExceptionHandler {
                 .status(errorCode.getHttpStatus())
                 .body(ErrorResponse.of(errorCode));
     }
+
+    /**
+     * 내부 서비스 호출 규약 위반 및 데이터 정합성 오류
+     * 내부 오류의 상세 내용은 응답에 노출하지 않는다.
+     */
+    @ExceptionHandler({
+        IllegalStateException.class,
+        IllegalArgumentException.class
+    })
+    public ResponseEntity<ErrorResponse> handleInternalException(RuntimeException e) {
+        ErrorCode errorCode = CommonErrorCode.INTERNAL_SERVER_ERROR;
+
+        log.warn("[{}] {}",
+            errorCode.getCode(),
+            e.getMessage());
+
+        return ResponseEntity
+            .status(errorCode.getHttpStatus())
+            .body(ErrorResponse.of(errorCode));
+    }
+
 }
