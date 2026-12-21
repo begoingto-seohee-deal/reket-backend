@@ -34,4 +34,25 @@ public record UpdateProductRequest(
     Integer initialStock
 
 ) {
+    // 상품 테이블에 변경할 항목이 있는지 확인
+    public boolean hasProductChanges() {
+        return name != null
+            || description != null
+            || imageUrl != null
+            || price != null
+            || purchaseLimit != null;
+    }
+
+    // 판매 시작 이후 변경이 제한되는 항목
+    public boolean hasRestrictedFields() {
+        return price != null
+            || purchaseLimit != null
+            || initialStock != null;
+    }
+
+    // 수정 요청이 비어 있는지 확인
+    public boolean hasChanges() {
+        return hasProductChanges() || initialStock != null;
+    }
+
 }
