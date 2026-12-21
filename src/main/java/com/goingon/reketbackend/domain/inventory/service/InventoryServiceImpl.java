@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -75,22 +76,29 @@ public class InventoryServiceImpl implements InventoryService {
 
 
 
-    //상품별 재고 조회 및 비관적 잠금
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public StockSnapshot lockByProductId(Long productId){
-
-        Inventory inventory = inventoryMapper
-            .findByProductIdForUpdate(productId)
-            .orElseThrow(()->
+    public StockSnapshot lockByProductId(Long productId) {
+        return findAndLockByProductId(productId)
+            .orElseThrow(() ->
                 new BusinessException(
                     InventoryErrorCode.INVENTORY_NOT_FOUND
-                ));
-        return new StockSnapshot(
-            inventory.getAvailableStock(),
-            inventory.getPendingStock()
-        );
+                )
+            );
     }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<StockSnapshot> findAndLockByProductId(
+        Long productId
+    ) {
+        return inventoryMapper.findByProductIdForUpdate(productId)
+            .map(inventory -> new StockSnapshot(
+                inventory.getAvailableStock(),
+                inventory.getPendingStock()
+            ));
+    }
+
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)

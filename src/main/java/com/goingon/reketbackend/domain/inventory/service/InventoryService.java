@@ -1,11 +1,15 @@
 package com.goingon.reketbackend.domain.inventory.service;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface InventoryService {
 
     //상품별 재고 조회 및 비관적 잠금
     StockSnapshot lockByProductId(Long productId);
+
+    // 상품별 재고 조회 및 배타적 잠금 (재고 미존재 허용)
+    Optional<StockSnapshot> findAndLockByProductId(Long productId);
 
     //상품별 대기 순번 발급
     long issueWaitlistSequence(Long productId);

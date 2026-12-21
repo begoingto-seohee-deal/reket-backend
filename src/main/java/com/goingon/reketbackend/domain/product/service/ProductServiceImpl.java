@@ -3,6 +3,7 @@ package com.goingon.reketbackend.domain.product.service;
 import com.goingon.reketbackend.domain.event.dto.response.EventDetailResponse;
 import com.goingon.reketbackend.domain.event.service.EventService;
 import com.goingon.reketbackend.domain.inventory.service.InventoryService;
+import com.goingon.reketbackend.domain.inventory.service.InventoryService.StockSnapshot;
 import com.goingon.reketbackend.domain.product.dto.request.CreateProductRequest;
 import com.goingon.reketbackend.domain.product.dto.request.UpdateProductRequest;
 import com.goingon.reketbackend.domain.product.dto.response.ProductDetailResponse;
@@ -20,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -182,8 +184,6 @@ public class ProductServiceImpl implements ProductService{
         // 변경된 상품 정보 반환
         return getProductDetail(productId);
     }
-
-
     /**
      * 상품 수정 및 삭제를 위한 잠금과 소유권 검증
      * 잠금 순서: inventories → products
@@ -193,7 +193,8 @@ public class ProductServiceImpl implements ProductService{
         Long productId
     ) {
         // 1. 재고 배타적 잠금
-        inventoryService.lockByProductId(productId);
+        Optional<StockSnapshot> stock =
+            inventoryService.findAndLockByProductId(productId);
 
         // 2. 상품 조회 및 배타적 잠금
         Product product = productMapper.findByIdForUpdate(productId)
@@ -203,11 +204,18 @@ public class ProductServiceImpl implements ProductService{
                 )
             );
 
-        // 3. 판매 이벤트 조회
+        // 3. 상품은 존재하지만 재고가 없는 경우
+        if (stock.isEmpty()) {
+            throw new IllegalStateException(
+                "상품에 연결된 재고 정보가 존재하지 않습니다. productId=" + productId
+            );
+        }
+
+        // 4. 판매 이벤트 조회
         EventDetailResponse event =
             eventService.getEventDetail(product.getEventId());
 
-        // 4. 상점 소유자 검증
+        // 5. 상점 소유자 검증
         storeService.validateOwner(event.getStoreId(), userId);
 
         return event;
