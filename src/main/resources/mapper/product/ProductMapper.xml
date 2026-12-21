@@ -49,4 +49,47 @@
         AND is_deleted = FALSE
         FOR SHARE
     </select>
+
+    <!-- 상품 수정 및 삭제를 위한 배타적 잠금 -->
+    <select id="findByIdForUpdate" resultType="Product">
+        SELECT
+            product_id,
+            event_id,
+            name,
+            description,
+            image_url,
+            price,
+            purchase_limit,
+            is_deleted,
+            created_at,
+            updated_at
+        FROM products
+        WHERE product_id = #{productId}
+        AND is_deleted = FALSE
+        FOR UPDATE
+    </select>
+
+    <!-- 상품 정보 부분 수정 -->
+    <update id="update">
+        UPDATE products
+        <set>
+            <if test="request.name != null">
+                name = #{request.name},
+            </if>
+            <if test="request.description != null">
+                description = #{request.description},
+            </if>
+            <if test="request.imageUrl != null">
+                image_url = #{request.imageUrl},
+            </if>
+            <if test="request.price != null">
+                price = #{request.price},
+            </if>
+            <if test="request.purchaseLimit != null">
+                purchase_limit = #{request.purchaseLimit},
+            </if>
+        </set>
+        WHERE product_id = #{productId}
+        AND is_deleted = FALSE
+    </update>
 </mapper>
