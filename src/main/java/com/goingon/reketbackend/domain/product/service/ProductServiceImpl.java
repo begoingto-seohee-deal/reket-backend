@@ -4,6 +4,7 @@ import com.goingon.reketbackend.domain.event.dto.response.EventDetailResponse;
 import com.goingon.reketbackend.domain.event.service.EventService;
 import com.goingon.reketbackend.domain.inventory.service.InventoryService;
 import com.goingon.reketbackend.domain.product.dto.request.CreateProductRequest;
+import com.goingon.reketbackend.domain.product.dto.request.UpdateProductRequest;
 import com.goingon.reketbackend.domain.product.dto.response.ProductDetailResponse;
 import com.goingon.reketbackend.domain.product.dto.response.ProductListResponse;
 import com.goingon.reketbackend.domain.product.entity.Product;
@@ -108,5 +109,67 @@ public class ProductServiceImpl implements ProductService{
                     ProductErrorCode.PRODUCT_NOT_FOUND
                 )
             );
+    }
+
+    @Override
+    @Transactional
+    public void updateProduct(
+        Long userId,
+        Long productId,
+        UpdateProductRequest request
+    ) {
+        // 1. 수정 요청 검증
+        if (!request.hasChanges()) {
+            throw new BusinessException(
+                ProductErrorCode.EMPTY_PRODUCT_UPDATE
+            );
+        }
+
+        // 2. 재고 배타적 잠금
+        inventoryService.lockByProductId(productId);
+
+        // 3. 상품 조회 및 배타적 잠금
+        Product product = productMapper.findByIdForUpdate(productId)
+            .orElseThrow(() ->
+                new BusinessException(
+                    ProductErrorCode.PRODUCT_NOT_FOUND
+                )
+            );
+
+        // 4. 판매 이벤트 조회
+        EventDetailResponse event =
+            eventService.getEventDetail(product.getEventId());
+
+        // 5. 상점 소유자 검증
+        storeService.validateOwner(event.getStoreId(), userId);
+
+        // 6. 판매 시작 이후 수정 제한 검증
+        boolean saleStarted =
+            !LocalDateTime.now(clock).isBefore(event.getStartAt());
+
+        if (saleStarted && request.hasRestrictedFields()) {
+            throw new BusinessException(
+                ProductErrorCode.PRODUCT_UPDATE_RESTRICTED
+            );
+        }
+
+        // 7. 상품 정보 수정
+        if (request.hasProductChanges()) {
+            int updatedRows = productMapper.update(productId, request);
+
+            if (updatedRows != 1) {
+                throw new IllegalStateException(
+                    "상품 정보 수정에 실패했습니다."
+                );
+            }
+        }
+
+        // 8. 초기 재고 수정
+        if (request.initialStock() != null) {
+            inventoryService.updateInitialStock(
+                productId,
+                request.initialStock()
+            );
+        }
     }
 }
