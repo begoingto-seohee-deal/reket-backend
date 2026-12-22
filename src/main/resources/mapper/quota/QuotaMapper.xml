@@ -19,6 +19,31 @@
             AND p.is_deleted = FALSE
     </select>
 
+    <!-- 이벤트 상품별 사용자 한도 현황. 한도 행이 없으면 0으로 보고, 한도 축소 등으로 음수가 되면 0을 반환한다 -->
+    <select id="findQuotasByEventId"
+            resultType="com.goingon.reketbackend.domain.quota.dto.response.ProductQuotaResponse">
+        SELECT
+            p.product_id,
+            p.purchase_limit,
+            COALESCE(q.confirmed_quantity, 0) AS confirmed_quantity,
+            COALESCE(q.held_quantity, 0) AS held_quantity,
+            COALESCE(q.waiting_quantity, 0) AS waiting_quantity,
+            GREATEST(
+                p.purchase_limit
+                - COALESCE(q.confirmed_quantity, 0)
+                - COALESCE(q.held_quantity, 0)
+                - COALESCE(q.waiting_quantity, 0),
+                0
+            ) AS remaining_quantity
+        FROM products p
+        LEFT JOIN user_product_quotas q
+            ON p.product_id = q.product_id
+            AND q.user_id = #{userId}
+        WHERE p.event_id = #{eventId}
+            AND p.is_deleted = FALSE
+        ORDER BY p.product_id ASC
+    </select>
+
     <!-- 사용자별 구매 한도 데이터가 없으면 생성
     insertIfAbsent는 데이터의 존재 여부와 관계없이 매번 호출
      사용자별 상품 구매 한도 데이터 존재 보장
