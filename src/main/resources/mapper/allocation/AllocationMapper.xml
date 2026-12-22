@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.goingon.reketbackend.domain.allocation.mapper.AllocationMapper">
+
+    <insert id="insert"
+            useGeneratedKeys="true"
+            keyProperty="allocationId"
+            keyColumn="allocation_id">
+        INSERT INTO stock_allocations (
+            waitlist_id,
+            quantity,
+            status,
+            allocated_at,
+            expires_at
+        )
+        VALUES (
+            #{waitlistId},
+            #{quantity},
+            #{status},
+            #{allocatedAt},
+            #{expiresAt}
+        )
+    </insert>
+
+    <!-- idx_waitlists_queue (product_id, ...) → idx_allocations_waitlist_status (waitlist_id, status) -->
+    <select id="findUserIdsWithReserved"
+            resultType="java.lang.Long">
+        SELECT DISTINCT w.user_id
+        FROM waitlists w
+        INNER JOIN stock_allocations a
+            ON a.waitlist_id = w.waitlist_id
+        WHERE w.product_id = #{productId}
+        AND a.status = 'RESERVED'
+    </select>
+
+</mapper>

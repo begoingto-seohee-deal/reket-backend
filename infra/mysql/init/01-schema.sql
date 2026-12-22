@@ -160,7 +160,7 @@ CREATE TABLE stock_allocations (
                                    allocation_id BIGINT NOT NULL AUTO_INCREMENT,
                                    waitlist_id BIGINT NOT NULL,
                                    quantity INT NOT NULL,
-                                   status VARCHAR(20) NOT NULL DEFAULT 'RESERVED',
+                                   status VARCHAR(20) NOT NULL DEFAULT 'RESERVED' COMMENT 'RESERVED, CONFIRMED, REJECTED, EXPIRED, CANCELLED',
                                    allocated_at DATETIME(6) NOT NULL,
                                    expires_at DATETIME(6) NOT NULL,
                                    resolved_at DATETIME(6) NULL,
@@ -170,6 +170,7 @@ CREATE TABLE stock_allocations (
                                    CONSTRAINT fk_allocations_waitlist FOREIGN KEY (waitlist_id) REFERENCES waitlists (waitlist_id),
                                    CONSTRAINT ck_allocations_quantity CHECK (quantity > 0),
                                    CONSTRAINT ck_allocations_period CHECK (expires_at > allocated_at),
+                                   CONSTRAINT ck_allocations_status CHECK (status IN ('RESERVED', 'CONFIRMED', 'REJECTED', 'EXPIRED', 'CANCELLED')),
                                    INDEX idx_allocations_expiration (status, expires_at),
                                    INDEX idx_allocations_waitlist_status (waitlist_id, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

@@ -102,6 +102,18 @@
         AND remaining_quantity &gt; 0
     </select>
 
+    <!-- idx_waitlists_queue (product_id, status, queue_sequence). 재고 잠금 이후 호출 -->
+    <select id="findAllocationCandidatesForUpdate"
+            resultType="Waitlist">
+        SELECT <include refid="waitlistColumns"/>
+        FROM waitlists
+        WHERE product_id = #{productId}
+        AND status = 'ACTIVE'
+        AND remaining_quantity &gt; 0
+        ORDER BY queue_sequence ASC
+        FOR UPDATE
+    </select>
+
     <update id="updateRemainingQuantity">
         UPDATE waitlists
         SET remaining_quantity = #{newRemaining}
