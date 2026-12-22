@@ -67,6 +67,19 @@
         FOR UPDATE OF a
     </select>
 
+    <select id="findOtherReservedIdsForUpdate"
+            resultType="java.lang.Long">
+        SELECT a.allocation_id
+        FROM stock_allocations a
+        INNER JOIN waitlists w
+            ON w.waitlist_id = a.waitlist_id
+        WHERE w.product_id = #{productId}
+        AND w.user_id = #{userId}
+        AND a.status = 'RESERVED'
+        AND a.allocation_id &lt;&gt; #{allocationId}
+        FOR UPDATE OF a
+    </select>
+
     <!-- 목록 조회와 COUNT의 조건을 같게 유지한다 -->
     <sql id="userCondition">
         WHERE w.user_id = #{userId}

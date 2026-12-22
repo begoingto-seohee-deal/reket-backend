@@ -6,6 +6,7 @@ import com.goingon.reketbackend.domain.waitlist.entity.WaitlistStatus;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -45,6 +46,23 @@ public interface WaitlistMapper {
      * 배정 대상 대기를 순번 순서로 잠근다. ACTIVE이고 미배정 수량이 남은 대기만.
      */
     List<Waitlist> findAllocationCandidatesForUpdate(@Param("productId") Long productId);
+
+    /**
+     * 같은 사용자·상품의 진행 중 대기를 잠근다. 재고·배정 잠금 이후 호출한다.
+     */
+    List<Waitlist> findActiveByUserAndProductForUpdate(@Param("productId") Long productId,
+                                                       @Param("userId") Long userId);
+
+    /**
+     * 진행 중 대기를 끝낸다(CANCELLED 또는 CLOSED, 미배정 0). ACTIVE이고 미배정 수량이 expected일 때만.
+     */
+    int terminate(@Param("waitlistId") Long waitlistId,
+                  @Param("status") WaitlistStatus status,
+                  @Param("expectedRemaining") int expectedRemaining);
+
+    List<Long> findClosableProductIds(@Param("now") LocalDateTime now,
+                                      @Param("afterProductId") long afterProductId,
+                                      @Param("limit") int limit);
 
     /**
      * 미배정 수량이 0이고 RESERVED 배정이 없을 때만 COMPLETED. 조건에 안 맞으면 0건(정상).

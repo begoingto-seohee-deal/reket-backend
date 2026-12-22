@@ -39,6 +39,27 @@ public interface WaitlistService {
      */
     void completeIfFulfilled(Long waitlistId);
 
+    /**
+     * 배정 거절·만료 시 같은 사용자·상품의 진행 중 대기를 모두 CANCELLED로 끝내고 미배정 수량만큼 대기 한도를 돌려준다.
+     * (POL-ALC-015) 확정된 구매와 다른 상품의 대기는 건드리지 않는다. (POL-ALC-017, 018)
+     *
+     * @return 종료한 대기 수
+     */
+    int cancelRemainingOfUser(Long productId, Long userId);
+
+    /**
+     * 재배정 마감 처리: 미배정 수량이 남은 진행 중 대기를 CLOSED로 끝내고 대기 한도를 돌려준다. (POL-END-008)
+     * 미배정 수량이 0인 대기(미확정 배정 처리 중)는 그대로 둔다. (POL-END-007)
+     *
+     * @return 종료한 대기 수
+     */
+    int closeRemaining(Long productId);
+
+    /**
+     * 재배정 마감 시각이 지났는데 미배정 수량이 남은 진행 중 대기가 있는 상품. 마감 스케줄러가 페이지로 순회한다.
+     */
+    List<Long> findClosableProductIds(long afterProductId, int limit);
+
     record AllocationCandidate(Long waitlistId, Long userId, int remainingQuantity) {
     }
 }
