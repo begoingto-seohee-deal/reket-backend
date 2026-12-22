@@ -1,6 +1,7 @@
 package com.goingon.reketbackend.domain.notification.service;
 
 import com.goingon.reketbackend.TestcontainersConfiguration;
+import com.goingon.reketbackend.domain.notification.dto.response.NotificationResponse;
 import com.goingon.reketbackend.domain.notification.service.NotificationService.AllocationReservedNotice;
 import com.goingon.reketbackend.domain.user.entity.User;
 import com.goingon.reketbackend.domain.user.mapper.UserMapper;
@@ -16,13 +17,22 @@ import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 
 /**
- * 알림은 호출한 트랜잭션(배정)에 참여해서만 저장된다. 커밋·롤백 결과를 보려고 @Transactional 롤백을 쓰지 않는다.
+ * 알림은 호출한 트랜잭션(배정)에 참여해서만 저장된다. 같은 알림의 동시 읽음은 행 잠금으로 줄 세운다. 커밋·롤백 결과를 보려고 @Transactional 롤백을 쓰지 않는다.
  * 배정 행 없이 트랜잭션 경계만 확인하므로 allocation_id는 비운다(NULL 허용 컬럼).
  */
 @SpringBootTest
@@ -82,6 +92,37 @@ class NotificationServiceTransactionTest {
         transactionTemplate.executeWithoutResult(status -> notificationService.createAllocationReserved(notice()));
 
         assertThat(count()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("같은 알림에 읽음 요청이 동시에 와도 모두 성공하고 같은 처음 읽은 시각을 돌려준다")
+    void concurrentRead() throws Exception {
+        transactionTemplate.executeWithoutResult(status -> notificationService.createAllocationReserved(notice()));
+        Long notificationId = jdbcTemplate.queryForObject(
+                "SELECT notification_id FROM notifications WHERE user_id = ?", Long.class, userId);
+
+        int threads = 8;
+        CountDownLatch start = new CountDownLatch(1);
+        try (ExecutorService executor = Executors.newFixedThreadPool(threads)) {
+            List<Future<NotificationResponse>> futures = new ArrayList<>();
+            for (int i = 0; i < threads; i++) {
+                futures.add(executor.submit(() -> {
+                    start.await();
+                    return notificationService.read(userId, notificationId);
+                }));
+            }
+            start.countDown();
+
+            List<LocalDateTime> readAts = new ArrayList<>();
+            for (Future<NotificationResponse> future : futures) {
+                readAts.add(future.get(10, TimeUnit.SECONDS).readAt());
+            }
+            LocalDateTime stored = jdbcTemplate.queryForObject(
+                    "SELECT read_at FROM notifications WHERE notification_id = ?", LocalDateTime.class, notificationId);
+            // DATETIME(6)은 마이크로초로 반올림되므로 마이크로초 단위로 비교한다 (#52)
+            assertThat(readAts).allSatisfy(readAt ->
+                    assertThat(readAt).isCloseTo(stored, within(1, ChronoUnit.MICROS)));
+        }
     }
 
     private AllocationReservedNotice notice() {
