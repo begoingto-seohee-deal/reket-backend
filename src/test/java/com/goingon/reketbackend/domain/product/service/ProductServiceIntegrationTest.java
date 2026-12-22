@@ -83,7 +83,7 @@ class ProductServiceIntegrationTest extends ProductFixture {
         assertThat(assertThrows(BusinessException.class, () -> products.deleteProduct(userId, productId)).getErrorCode())
             .isEqualTo(ProductErrorCode.PRODUCT_NOT_FOUND);
         assertThat(assertThrows(BusinessException.class, () ->
-            tx.executeWithoutResult(s -> products.validateActiveProductForShare(productId))).getErrorCode())
+            tx.executeWithoutResult(s -> products.getEventIdForShare(productId))).getErrorCode())
             .isEqualTo(ProductErrorCode.PRODUCT_NOT_FOUND);
         assertStock(10, 10, 0, 0, 0);
         assertThat(historyCount()).isOne();
@@ -94,20 +94,25 @@ class ProductServiceIntegrationTest extends ProductFixture {
     @DisplayName("재고 초기값 변경과 상품 공유 잠금은 외부 트랜잭션이 필요하다")
     void requiresTransaction() {
         assertThrows(IllegalTransactionStateException.class, () -> inventory.updateInitialStock(productId, 2));
-        assertThrows(IllegalTransactionStateException.class, () -> products.validateActiveProductForShare(productId));
+        assertThrows(IllegalTransactionStateException.class, () -> products.getEventIdForShare(productId));
         assertAdjustments();
     }
 
     @Test
-    @DisplayName("공유 잠금은 다른 트랜잭션의 공유 조회를 허용하고 쓰기 잠금을 커밋까지 차단한다")
+    @DisplayName("이벤트 ID 조회는 상품 공유 잠금을 획득하고 다른 공유 조회만 커밋 전까지 허용한다")
     void sharedLock() throws SQLException {
+        // 두 상품의 PK가 달라 상품 ID를 잘못 반환하는 SQL도 구분할 수 있다.
+        long otherId = products.createProduct(userId, eventId, CREATE);
+        tx.executeWithoutResult(status -> {
+            assertThat(products.getEventIdForShare(otherId)).isEqualTo(eventId);
+        });
         String query = "SELECT product_id FROM products WHERE product_id = ? FOR ";
         try (var connection = jdbc.getDataSource().getConnection();
              var reader = connection.prepareStatement(query + "SHARE NOWAIT")) {
             connection.setAutoCommit(false);
             reader.setLong(1, productId);
             assertExclusiveLock(() -> {
-                products.validateActiveProductForShare(productId);
+                assertThat(products.getEventIdForShare(productId)).isEqualTo(eventId);
                 try (var rows = reader.executeQuery()) {
                     assertThat(rows.next()).isTrue();
                     connection.rollback();

@@ -166,6 +166,26 @@ class ProductServiceImplTest {
     }
 
     @Test
+    @DisplayName("상품 공유 잠금 조회는 해당 상품의 판매 이벤트 ID를 반환한다")
+    void getEventIdForShare() {
+        when(mapper.findEventIdForShare(ID)).thenReturn(Optional.of(EVENT));
+
+        Long eventId = service.getEventIdForShare(ID);
+
+        assertThat(eventId).isEqualTo(EVENT);
+        verify(mapper).findEventIdForShare(ID);
+    }
+
+    @Test
+    @DisplayName("공유 잠금 대상 상품이 없으면 상품 미존재 예외를 던진다")
+    void getEventIdForShareNotFound() {
+        when(mapper.findEventIdForShare(ID)).thenReturn(Optional.empty());
+
+        rejects(() -> service.getEventIdForShare(ID), ProductErrorCode.PRODUCT_NOT_FOUND);
+        verify(mapper).findEventIdForShare(ID);
+    }
+
+    @Test
     @DisplayName("상세 조회는 판매 가능 재고를 포함한 상품을 반환한다")
     void detail() {
         when(mapper.findDetailById(ID)).thenReturn(Optional.of(DETAIL));
