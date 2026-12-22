@@ -1,9 +1,16 @@
 package com.goingon.reketbackend.domain.quota.service;
 
+import com.goingon.reketbackend.domain.quota.dto.response.ProductQuotaResponse;
+
+import java.util.List;
+
 public interface QuotaService {
 
     // 사용자별 추가 구매 가능 수량 조회
     int getRemainingQuantity(Long productId, Long userId);
+
+    // 이벤트의 삭제되지 않은 상품별 내 한도 사용 현황 조회 (상품 ID 오름차순)
+    List<ProductQuotaResponse> getMyQuotas(Long eventId, Long userId);
 
     /**
      * 사용자별 상품 구매 한도 데이터 생성 및 배타적 잠금 획득.

@@ -37,3 +37,9 @@ jwt:
   secret: ${JWT_SECRET}
   access-token-expiration: 30m
   refresh-token-expiration: 7d
+
+reket:
+  scheduling:
+    enabled: true            # @Scheduled 실행 여부. 테스트에서는 false (src/test/resources/config/application.yml)
+  allocation:
+    retry-delay: PT1M        # 보류 재고 보완 배정 주기 (ISO-8601). 이벤트 유실·리스너 실패분을 메운다

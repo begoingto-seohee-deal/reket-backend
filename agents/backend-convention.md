@@ -16,7 +16,7 @@ com.goingon.reketbackend
 │       ├── dto/response
 │       └── exception                 # {Domain}ErrorCode (enum implements ErrorCode)
 ├── global
-│   ├── config                        # 공통 설정 (TimeConfig: Clock 빈 등)
+│   ├── config                        # 공통 설정 (TimeConfig: Clock 빈, SchedulingConfig: @EnableScheduling, 테스트에서는 끔)
 │   ├── exception                     # ErrorCode, CommonErrorCode, BusinessException, ErrorResponse, GlobalExceptionHandler
 │   ├── response                      # ApiResponse, PageResponse
 │   ├── time                          # 서버 기준 시각 API (GET /api/v1/time, Clock 기준, 화면 표시용)
@@ -26,7 +26,7 @@ com.goingon.reketbackend
 ```
 
 - Mapper XML: `src/main/resources/mapper/{도메인}/{Domain}Mapper.xml`. namespace는 `com.goingon.reketbackend.domain.{도메인}.mapper.{Domain}Mapper`.
-- 도메인 전용 scheduler/batch는 해당 도메인 하위에 둔다.
+- 도메인 전용 scheduler/batch는 해당 도메인 하위에 둔다. 도메인 이벤트와 리스너도 해당 도메인의 `event` 패키지에 둔다. (예: inventory/event/StockReturnedEvent, allocation/event/StockReturnedEventListener)
 - global은 domain을 import하지 않는다 (의존 방향: domain → global).
 - Java infra 패키지는 초기에는 사용하지 않는다. 레포지토리 루트 infra/mysql/init은 유지한다.
 

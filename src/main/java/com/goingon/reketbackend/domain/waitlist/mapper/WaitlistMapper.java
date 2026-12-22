@@ -1,5 +1,6 @@
 package com.goingon.reketbackend.domain.waitlist.mapper;
 
+import com.goingon.reketbackend.domain.waitlist.entity.RankedWaitlist;
 import com.goingon.reketbackend.domain.waitlist.entity.Waitlist;
 import com.goingon.reketbackend.domain.waitlist.entity.WaitlistStatus;
 import org.apache.ibatis.annotations.Mapper;
@@ -23,7 +24,10 @@ public interface WaitlistMapper {
     Optional<Waitlist> findByUserIdAndIdempotencyKey(@Param("userId") Long userId,
                                                      @Param("idempotencyKey") String idempotencyKey);
 
-    List<Waitlist> findAllByUserId(@Param("userId") Long userId,
+    /**
+     * 내 대기 목록. 항목마다 현재 순번(currentRank)을 함께 계산한다. 순번 조건은 countAhead와 같다.
+     */
+    List<RankedWaitlist> findAllByUserId(@Param("userId") Long userId,
                                    @Param("status") WaitlistStatus status,
                                    @Param("offset") long offset,
                                    @Param("size") int size);
@@ -36,6 +40,11 @@ public interface WaitlistMapper {
      */
     long countAhead(@Param("productId") Long productId,
                     @Param("queueSequence") Long queueSequence);
+
+    /**
+     * 배정 대상 대기를 순번 순서로 잠근다. ACTIVE이고 미배정 수량이 남은 대기만.
+     */
+    List<Waitlist> findAllocationCandidatesForUpdate(@Param("productId") Long productId);
 
     /**
      * 미배정 수량 변경. 조회 시점의 수량(expected)과 같고 ACTIVE일 때만 바꾼다. 영향 행 수로 경쟁을 감지한다.

@@ -1,6 +1,8 @@
 package com.goingon.reketbackend.domain.quota.service;
 
+import com.goingon.reketbackend.domain.event.service.EventService;
 import com.goingon.reketbackend.domain.product.exception.ProductErrorCode;
+import com.goingon.reketbackend.domain.quota.dto.response.ProductQuotaResponse;
 import com.goingon.reketbackend.domain.quota.exception.QuotaErrorCode;
 import com.goingon.reketbackend.domain.quota.mapper.QuotaMapper;
 import com.goingon.reketbackend.global.exception.BusinessException;
@@ -9,10 +11,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+
 @Service
 @RequiredArgsConstructor
 public class QuotaServiceImpl implements QuotaService {
     private final QuotaMapper quotaMapper;
+    private final EventService eventService;
 
     // 사용자별 잔여 구매 가능 수량 조회
     @Override
@@ -25,6 +30,14 @@ public class QuotaServiceImpl implements QuotaService {
                     ProductErrorCode.PRODUCT_NOT_FOUND
                 )
             );
+    }
+
+    // 조회 전용이라 한도 행을 만들거나 잠그지 않는다. 없는·삭제된 이벤트는 EventService가 404로 처리한다.
+    @Override
+    @Transactional(readOnly = true)
+    public List<ProductQuotaResponse> getMyQuotas(Long eventId, Long userId) {
+        eventService.getEventDetail(eventId);
+        return quotaMapper.findQuotasByEventId(eventId, userId);
     }
 
     @Override

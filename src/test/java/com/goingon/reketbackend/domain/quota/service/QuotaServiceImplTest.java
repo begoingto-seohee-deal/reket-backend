@@ -1,6 +1,9 @@
 package com.goingon.reketbackend.domain.quota.service;
 
+import com.goingon.reketbackend.domain.event.exception.EventErrorCode;
+import com.goingon.reketbackend.domain.event.service.EventService;
 import com.goingon.reketbackend.domain.product.exception.ProductErrorCode;
+import com.goingon.reketbackend.domain.quota.dto.response.ProductQuotaResponse;
 import com.goingon.reketbackend.domain.quota.exception.QuotaErrorCode;
 import com.goingon.reketbackend.domain.quota.mapper.QuotaMapper;
 import com.goingon.reketbackend.global.exception.BusinessException;
@@ -13,10 +16,12 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -31,8 +36,35 @@ class QuotaServiceImplTest {
     @Mock
     private QuotaMapper quotaMapper;
 
+    @Mock
+    private EventService eventService;
+
     @InjectMocks
     private QuotaServiceImpl quotaService;
+
+    @Test
+    @DisplayName("이벤트 존재를 확인한 뒤 상품별 한도 현황을 조회한다")
+    void getMyQuotas() {
+        var quotas = List.of(new ProductQuotaResponse(PRODUCT_ID, 5, 1, 1, 1, 2));
+        when(quotaMapper.findQuotasByEventId(9L, USER_ID)).thenReturn(quotas);
+
+        assertEquals(quotas, quotaService.getMyQuotas(9L, USER_ID));
+
+        var order = inOrder(eventService, quotaMapper);
+        order.verify(eventService).getEventDetail(9L);
+        order.verify(quotaMapper).findQuotasByEventId(9L, USER_ID);
+    }
+
+    @Test
+    @DisplayName("이벤트가 없으면 한도를 조회하지 않고 이벤트 미존재 예외를 전달한다")
+    void getMyQuotas_eventNotFound() {
+        when(eventService.getEventDetail(9L)).thenThrow(new BusinessException(EventErrorCode.EVENT_NOT_FOUND));
+
+        var exception = assertThrows(BusinessException.class, () -> quotaService.getMyQuotas(9L, USER_ID));
+
+        assertEquals(EventErrorCode.EVENT_NOT_FOUND, exception.getErrorCode());
+        verifyNoInteractions(quotaMapper);
+    }
 
     @ParameterizedTest
     @ValueSource(ints = {5, 0})

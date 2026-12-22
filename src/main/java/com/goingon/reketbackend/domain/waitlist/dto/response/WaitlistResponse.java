@@ -6,7 +6,7 @@ import com.goingon.reketbackend.domain.waitlist.entity.WaitlistStatus;
 import java.time.LocalDateTime;
 
 /**
- * @param currentRank 같은 상품에서 현재 몇 번째로 기다리는지(1부터). 상세 조회에서만 채우며,
+ * @param currentRank 같은 상품에서 현재 몇 번째로 기다리는지(1부터). 목록·상세 조회 모두 같은 규칙으로 채우며,
  *                    진행 중이 아니거나 미배정 수량이 없으면 null.
  */
 public record WaitlistResponse(

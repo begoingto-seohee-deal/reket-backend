@@ -2,10 +2,12 @@ package com.goingon.reketbackend.domain.event.controller;
 
 import com.goingon.reketbackend.domain.inventory.support.InventoryQuotaFixture;
 import com.goingon.reketbackend.global.security.jwt.JwtProvider;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -15,6 +17,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -45,6 +48,13 @@ class EventControllerTest extends InventoryQuotaFixture {
                 cancel_deadline_at = '2099-01-03', allocation_end_at = '2099-01-04'
             WHERE event_id = ?
             """, title, eventId);
+    }
+
+    // 정렬·상점 필터 테스트에서 추가한 이벤트와 상점을 픽스처의 상점 삭제 전에 지운다. (하위 클래스 @AfterEach가 먼저 실행된다)
+    @AfterEach
+    void removeAddedEvents() {
+        jdbc.update("DELETE FROM sale_events WHERE title LIKE CONCAT(?, '-%')", title);
+        jdbc.update("DELETE FROM stores WHERE name = CONCAT(?, '-store')", title);
     }
 
     @Test
@@ -185,6 +195,112 @@ class EventControllerTest extends InventoryQuotaFixture {
         error(change("{\"startAt\":\"2000-01-01T00:00:00\"}").header(HttpHeaders.AUTHORIZATION, owner),
             400, "INVALID_EVENT_START_AT");
         assertThat(snapshot()).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("sort=startAt이면 시작 시각 오름차순, 같은 시각은 event_id 오름차순으로 상태 필터와 페이지를 적용한다")
+    void sortByStartAt() throws Exception {
+        long late = insertEvent("late", "2099-03-01");
+        long tieFirst = insertEvent("tie-1", "2099-02-01");
+        long tieSecond = insertEvent("tie-2", "2099-02-01");
+        insertEvent("closed", "2000-01-01");
+
+        mvc.perform(get(LIST).param("keyword", title).param("status", "UPCOMING")
+                .param("sort", "startAt").param("page", "1").param("size", "1"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(4))
+            .andExpect(jsonPath("$.data.content.length()").value(1))
+            .andExpect(jsonPath("$.data.content[0].eventId").value(equalTo(eventId), Long.class));
+
+        mvc.perform(get(LIST).param("keyword", title).param("status", "UPCOMING")
+                .param("sort", "startAt").param("page", "2").param("size", "2"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(4))
+            .andExpect(jsonPath("$.data.content[0].eventId").value(equalTo(tieSecond), Long.class))
+            .andExpect(jsonPath("$.data.content[1].eventId").value(equalTo(late), Long.class));
+
+        mvc.perform(get(LIST).param("keyword", title).param("status", "UPCOMING").param("sort", "startAt"))
+            .andExpect(jsonPath("$.data.content[*].eventId", equalTo(
+                ids(eventId, tieFirst, tieSecond, late))));
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", "   "})
+    @DisplayName("sort가 없거나 비어 있으면 기존 생성 최신순을 유지한다")
+    void defaultSortByCreatedAt(String sort) throws Exception {
+        long late = insertEvent("late", "2099-03-01");
+        long early = insertEvent("early", "2099-02-01");
+        var request = get(LIST).param("keyword", title);
+        if (sort != null) {
+            request.param("sort", sort);
+        }
+
+        mvc.perform(request)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[*].eventId", equalTo(
+                ids(early, late, eventId))));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"startat", "endAt", "createdAt", " startAt"})
+    @DisplayName("지원하지 않는 정렬 기준은 400 INVALID_INPUT으로 거절한다")
+    void rejectUnknownSort(String sort) throws Exception {
+        error(get(LIST).param("sort", sort), 400, "INVALID_INPUT");
+    }
+
+    @Test
+    @DisplayName("storeId로 검색하면 해당 상점의 이벤트만 조회하고 건수도 상점 기준이다")
+    void filterByStore() throws Exception {
+        long storeId = jdbc.queryForObject("SELECT store_id FROM sale_events WHERE event_id = ?", Long.class, eventId);
+        long added = insertEvent("same-store", "2099-02-01");
+        jdbc.update("""
+            INSERT INTO stores(user_id, category_id, name, phone_number, business_registration_number)
+            SELECT user_id, category_id, CONCAT(?, '-store'), phone_number, business_registration_number
+            FROM stores WHERE store_id = ?
+            """, title, storeId);
+        long otherStore = jdbc.queryForObject("SELECT store_id FROM stores WHERE name = CONCAT(?, '-store')",
+            Long.class, title);
+        jdbc.update("""
+            INSERT INTO sale_events(store_id, title, start_at, end_at, cancel_deadline_at, allocation_end_at)
+            VALUES (?, CONCAT(?, '-other'), '2099-02-01', '2099-02-02', '2099-02-03', '2099-02-04')
+            """, otherStore, title);
+
+        mvc.perform(get(LIST).param("keyword", title))
+            .andExpect(jsonPath("$.data.totalElements").value(3));
+
+        mvc.perform(get(LIST).param("keyword", title).param("storeId", String.valueOf(storeId))
+                .param("size", "1"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(2))
+            .andExpect(jsonPath("$.data.totalPages").value(2))
+            .andExpect(jsonPath("$.data.content[0].storeId").value(equalTo(storeId), Long.class));
+
+        mvc.perform(get(LIST).param("keyword", title).param("storeId", String.valueOf(storeId)))
+            .andExpect(jsonPath("$.data.content[*].eventId", equalTo(ids(added, eventId))));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-1", "abc"})
+    @DisplayName("잘못된 storeId는 400 INVALID_INPUT으로 거절한다")
+    void rejectInvalidStoreId(String storeId) throws Exception {
+        error(get(LIST).param("storeId", storeId), 400, "INVALID_INPUT");
+    }
+
+    // JSON 숫자는 Integer로 읽히므로 비교용 ID 목록도 Integer로 맞춘다.
+    private static List<Integer> ids(long... values) {
+        return java.util.Arrays.stream(values).mapToInt(Math::toIntExact).boxed().toList();
+    }
+
+    // 기존 이벤트와 같은 상점에 제목 검색으로 함께 조회되는 이벤트를 추가한다.
+    private long insertEvent(String suffix, String startAt) {
+        String eventTitle = title + "-" + suffix;
+        jdbc.update("""
+            INSERT INTO sale_events(store_id, title, start_at, end_at, cancel_deadline_at, allocation_end_at)
+            SELECT store_id, ?, ?, DATE_ADD(?, INTERVAL 1 DAY), DATE_ADD(?, INTERVAL 2 DAY), DATE_ADD(?, INTERVAL 3 DAY)
+            FROM sale_events WHERE event_id = ?
+            """, eventTitle, startAt, startAt, startAt, startAt, eventId);
+        return jdbc.queryForObject("SELECT event_id FROM sale_events WHERE title = ?", Long.class, eventTitle);
     }
 
     private void startSale() {

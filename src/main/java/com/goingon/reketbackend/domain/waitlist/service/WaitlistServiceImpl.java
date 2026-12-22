@@ -18,6 +18,7 @@ import com.goingon.reketbackend.global.response.PageResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -88,6 +89,30 @@ public class WaitlistServiceImpl implements WaitlistService {
         return new WaitlistApplyResult(WaitlistResponse.from(findWaitlist(waitlist.getWaitlistId())), true);
     }
 
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<AllocationCandidate> lockAllocationCandidates(Long productId) {
+        return waitlistMapper.findAllocationCandidatesForUpdate(productId).stream()
+                .map(waitlist -> new AllocationCandidate(
+                        waitlist.getWaitlistId(), waitlist.getUserId(), waitlist.getRemainingQuantity()))
+                .toList();
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void reduceForAllocation(Long waitlistId, int expectedRemaining, int quantity) {
+        if (quantity <= 0 || quantity > expectedRemaining) {
+            throw new IllegalArgumentException(
+                    "배정 수량이 올바르지 않습니다. waitlistId=%d, remaining=%d, quantity=%d"
+                            .formatted(waitlistId, expectedRemaining, quantity));
+        }
+        if (waitlistMapper.updateRemainingQuantity(waitlistId, expectedRemaining, expectedRemaining - quantity) == 0) {
+            throw new IllegalStateException(
+                    "잠금 아래에서 대기 미배정 수량이 달라졌습니다. waitlistId=%d, expected=%d"
+                            .formatted(waitlistId, expectedRemaining));
+        }
+    }
+
     /**
      * 판매 기간 안에서만 대기 신청을 받는다. 시작 시각 정각부터 가능, 종료 시각 정각부터 불가. (POL-ORD-001과 같은 경계)
      * - 판매 시작 전: 구매가 불가능한 시점의 대기는 판매 시작 전 상품 수정(한도·초기 재고·삭제)과 어긋난다. (12/22 A 합의)
@@ -125,7 +150,7 @@ public class WaitlistServiceImpl implements WaitlistService {
         List<WaitlistResponse> content = waitlistMapper
                 .findAllByUserId(userId, request.status(), request.offset(), request.size())
                 .stream()
-                .map(WaitlistResponse::from)
+                .map(waitlist -> WaitlistResponse.of(waitlist, waitlist.getCurrentRank()))
                 .toList();
         long totalElements = waitlistMapper.countByUserId(userId, request.status());
 

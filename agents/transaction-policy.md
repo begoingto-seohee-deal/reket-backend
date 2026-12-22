@@ -24,9 +24,9 @@
 - 역방향 획득 금지, 중간 단계 건너뛰기는 허용한다. 이미 잡은 행은 순서와 무관하게 다시 UPDATE할 수 있다.
 - 재고·한도·대기·배정을 변경하는 트랜잭션은 해당 상품의 inventories 행 락을 가장 먼저 획득한다. (상품 단위 직렬화)
 - 락 획득 후에도 조건부 UPDATE로 상태·수량을 다시 검증하고 영향 행 수를 확인한다.
-- 예외: 대기 취소·수량 감소는 inventories 잠금 후 대상 waitlists 행을 `FOR UPDATE`로 다시 읽어 최신 상태를 검증한 뒤 한도를 변경한다. (inventories → waitlists → user_product_quotas, 2026-12-22 제안 #29)
+- 예외: 대기·배정 변경(대기 취소·수량 감소, 배정 생성·확정·거절·만료)은 inventories 잠금 후 처리 대상 행(waitlists, stock_allocations)을 `FOR UPDATE`로 먼저 다시 읽어 최신 상태를 검증한 뒤 한도를 변경한다. (inventories → waitlists/stock_allocations → user_product_quotas. 대기는 #29, 배정까지 확장은 2026-12-22 회의록 합의 #35)
   - 이유: REPEATABLE READ에서 일반 SELECT는 트랜잭션의 첫 스냅샷을 계속 보므로, 잠금을 기다리는 동안 다른 요청이 커밋한 취소·감소를 볼 수 없다. 잠금 읽기만 최신 값을 본다.
-  - 교착 상태 방지 전제: 대기·한도를 바꾸는 모든 트랜잭션이 같은 상품의 inventories 행을 먼저 배타적으로 잠근다. 이 전제에서 inventories 이후의 waitlists·quotas 순서 변경으로 인한 교착 상태를 방지한다. 다중 상품 주문 등으로 전제가 달라지면 다시 검토한다.
+  - 교착 상태 방지 전제: 대기·배정·한도를 바꾸는 모든 트랜잭션이 같은 상품의 inventories 행을 먼저 배타적으로 잠근다. 이 전제에서 inventories 이후의 waitlists·stock_allocations·quotas 순서 변경으로 인한 교착 상태를 방지한다. 다중 상품 주문 등으로 전제가 달라지면 다시 검토한다.
 
 ### 재고 이동 중복 처리 정책 (2026-12-21 A/B 합의)
 
@@ -87,3 +87,17 @@
 6. `waitlistMapper.insert(...)` — 대기 명단 등록 (B)
 
 - 대기 취소·수량 감소는 `quotaService.releaseWaiting`으로 미배정 수량만 차감한다.
+
+## 보류 재고 배정 순서 (5.5, #35)
+
+`AllocationService.allocate(productId)`. 이벤트 리스너(AFTER_COMMIT, 새 트랜잭션)와 보완 스케줄러(1분)가 호출한다. 트랜잭션의 첫 SQL이 재고 잠금이어야 한다.
+
+1. `inventoryService.lockByProductId(productId)` — 재고 행 잠금, pending 확인. 0이면 종료 (A)
+2. `productService.getEventIdForShare(productId)` → `eventService.getEventDetail(eventId)` — 재배정 마감 확인. 마감 정각부터는 배정하지 않고 pending 전부 `releasePendingStock` (A)
+3. `waitlistService.lockAllocationCandidates(productId)` — ACTIVE·미배정 수량 > 0 대기를 순번 순서로 `FOR UPDATE` (B, 대기·배정 변경 예외)
+4. 미확정(RESERVED) 배정이 있는 사용자 조회. 그 사용자 몫은 보류(pending에 남김) (B, POL-ALC-009~011)
+5. 대기자마다: `quotaService.moveWaitingToHeld` (A) → 대기 미배정 수량 감소 (B) → `stock_allocations` INSERT(RESERVED, 3시간) (B) → `inventoryService.holdPendingStock(productId, allocationId, qty)` (A, `ALLOC_HOLD:{allocationId}`)
+6. 보류분을 빼고 남았는데 받을 대기가 없으면 `releasePendingStock` (A, `PENDING_RELEASE:{productId}:{UUID}`)
+
+- 한 번 실행에서 같은 사용자에게는 1건만 배정한다. 같은 사용자의 뒤쪽 대기 몫은 보류한다.
+- 리스너는 배정이 실패해도 예외를 밖으로 던지지 않는다(이미 커밋된 주문 취소가 실패로 응답되지 않게). 실패·이벤트 유실분은 스케줄러가 메운다.
