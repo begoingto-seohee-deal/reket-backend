@@ -16,6 +16,10 @@ public record EventSearchRequest(
     @Positive(message = "카테고리 ID가 올바르지 않습니다.")
     Integer categoryId,
 
+    // 상점 필터 (상점 상세의 이벤트 목록)
+    @Positive(message = "상점 ID가 올바르지 않습니다.")
+    Long storeId,
+
     // 판매 상태 필터
     EventStatus status,
     // 페이지 번호

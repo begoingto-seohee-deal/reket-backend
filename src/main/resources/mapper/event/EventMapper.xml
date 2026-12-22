@@ -68,6 +68,11 @@
             AND s.category_id = #{request.categoryId}
         </if>
 
+        <!-- 상점 검색 -->
+        <if test="request.storeId != null">
+            AND e.store_id = #{request.storeId}
+        </if>
+
         <!-- 판매 상태 검색 -->
         <if test="request.status != null">
             <choose>
