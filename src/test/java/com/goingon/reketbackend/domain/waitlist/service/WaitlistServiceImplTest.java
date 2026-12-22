@@ -9,8 +9,10 @@ import com.goingon.reketbackend.domain.product.service.ProductService;
 import com.goingon.reketbackend.domain.quota.exception.QuotaErrorCode;
 import com.goingon.reketbackend.domain.quota.service.QuotaService;
 import com.goingon.reketbackend.domain.waitlist.dto.request.WaitlistApplyRequest;
+import com.goingon.reketbackend.domain.waitlist.dto.request.WaitlistSearchRequest;
 import com.goingon.reketbackend.domain.waitlist.dto.response.WaitlistApplyResult;
 import com.goingon.reketbackend.domain.waitlist.dto.response.WaitlistResponse;
+import com.goingon.reketbackend.domain.waitlist.entity.RankedWaitlist;
 import com.goingon.reketbackend.domain.waitlist.entity.Waitlist;
 import com.goingon.reketbackend.domain.waitlist.entity.WaitlistStatus;
 import com.goingon.reketbackend.domain.waitlist.exception.WaitlistErrorCode;
@@ -34,6 +36,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -479,6 +482,31 @@ class WaitlistServiceImplTest {
                     WaitlistErrorCode.WAITLIST_NOT_FOUND);
             verifyNoInteractions(inventoryService, quotaService);
             verify(waitlistMapper, never()).cancel(anyLong(), anyInt());
+        }
+    }
+
+    @Nested
+    @DisplayName("내 대기 목록")
+    class MyWaitlists {
+
+        @Test
+        @DisplayName("목록 쿼리가 계산한 현재 순번을 항목마다 그대로 응답에 담는다")
+        void mapsCurrentRankFromQuery() throws Exception {
+            var constructor = RankedWaitlist.class.getDeclaredConstructor();
+            constructor.setAccessible(true);
+            RankedWaitlist ranked = constructor.newInstance();
+            ReflectionTestUtils.setField(ranked, "waitlistId", WAITLIST_ID);
+            ReflectionTestUtils.setField(ranked, "status", WaitlistStatus.ACTIVE);
+            ReflectionTestUtils.setField(ranked, "currentRank", 4L);
+            WaitlistSearchRequest request = new WaitlistSearchRequest(null, null, null);
+            given(waitlistMapper.findAllByUserId(USER_ID, null, 0, 20)).willReturn(List.of(ranked));
+            given(waitlistMapper.countByUserId(USER_ID, null)).willReturn(1L);
+
+            var page = waitlistService.getMyWaitlists(USER_ID, request);
+
+            assertThat(page.content()).singleElement()
+                    .satisfies(item -> assertThat(item.currentRank()).isEqualTo(4L));
+            verify(waitlistMapper, never()).countAhead(anyLong(), anyLong());   // 항목마다 따로 세지 않는다
         }
     }
 
