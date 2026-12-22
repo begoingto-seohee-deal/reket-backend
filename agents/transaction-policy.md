@@ -26,7 +26,7 @@
 - 락 획득 후에도 조건부 UPDATE로 상태·수량을 다시 검증하고 영향 행 수를 확인한다.
 - 예외: 대기 취소·수량 감소는 inventories 잠금 후 대상 waitlists 행을 `FOR UPDATE`로 다시 읽어 최신 상태를 검증한 뒤 한도를 변경한다. (inventories → waitlists → user_product_quotas, 2026-12-22 제안 #29)
   - 이유: REPEATABLE READ에서 일반 SELECT는 트랜잭션의 첫 스냅샷을 계속 보므로, 잠금을 기다리는 동안 다른 요청이 커밋한 취소·감소를 볼 수 없다. 잠금 읽기만 최신 값을 본다.
-  - 데드락 없음: 대기·한도를 바꾸는 모든 트랜잭션이 같은 상품의 inventories 행을 먼저 잡으므로, 그 뒤의 waitlists·quotas 순서는 서로 경쟁하지 않는다.
+  - 교착 상태 방지 전제: 대기·한도를 바꾸는 모든 트랜잭션이 같은 상품의 inventories 행을 먼저 배타적으로 잠근다. 이 전제에서 inventories 이후의 waitlists·quotas 순서 변경으로 인한 교착 상태를 방지한다. 다중 상품 주문 등으로 전제가 달라지면 다시 검토한다.
 
 ### 재고 이동 중복 처리 정책 (2026-12-21 A/B 합의)
 
