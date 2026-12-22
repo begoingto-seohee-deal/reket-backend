@@ -127,4 +127,58 @@
         <include refid="eventSearchCondition"/>
 
     </select>
+
+    <select id="findByIdForUpdate" resultType="SaleEvent">
+        SELECT
+            e.event_id,
+            e.store_id,
+            e.title,
+            e.description,
+            e.image_url,
+            e.start_at,
+            e.end_at,
+            e.cancel_deadline_at,
+            e.allocation_end_at
+        FROM sale_events e
+        INNER JOIN stores s ON s.store_id = e.store_id
+        WHERE e.event_id = #{eventId}
+        AND e.is_deleted = FALSE
+        AND s.is_deleted = FALSE
+        FOR UPDATE OF e
+    </select>
+
+    <update id="updateEvent">
+        UPDATE sale_events
+        <set>
+            <if test="request.title != null">
+                title = #{request.title},
+            </if>
+            <if test="request.description != null">
+                description = #{request.description},
+            </if>
+            <if test="request.imageUrl != null">
+                image_url = #{request.imageUrl},
+            </if>
+            <if test="request.startAt != null">
+                start_at = #{request.startAt},
+            </if>
+            <if test="request.endAt != null">
+                end_at = #{request.endAt},
+            </if>
+            <if test="request.cancelDeadlineAt != null">
+                cancel_deadline_at = #{request.cancelDeadlineAt},
+            </if>
+            <if test="request.allocationEndAt != null">
+                allocation_end_at = #{request.allocationEndAt},
+            </if>
+        </set>
+        WHERE event_id = #{eventId}
+        AND is_deleted = FALSE
+    </update>
+    <update id="softDelete">
+        UPDATE sale_events
+        SET is_deleted = TRUE
+        WHERE event_id = #{eventId}
+          AND is_deleted = FALSE
+    </update>
 </mapper>
