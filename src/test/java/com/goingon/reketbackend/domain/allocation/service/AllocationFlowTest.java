@@ -20,10 +20,13 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
@@ -188,6 +191,39 @@ class AllocationFlowTest {
 
         assertInventory(0, 2, TOTAL_STOCK - 2, 0);
         assertThat(allocations()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("배정마다 배정받은 사용자에게 상품명·수량·확정 기한 알림이 저장된다 (NOTI-001, POL-ALC-007)")
+    void savesNotificationPerAllocation() {
+        apply(buyerA, 3, "a-1");
+        apply(buyerB, 3, "b-1");
+        returnStock(5);
+
+        allocationService.allocate(productId);
+
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
+                SELECT n.user_id, n.allocation_id, n.type, n.title, n.content, n.target_url, n.read_at,
+                       n.created_at, a.quantity, a.allocated_at, a.expires_at
+                FROM notifications n
+                JOIN stock_allocations a ON a.allocation_id = n.allocation_id
+                JOIN waitlists w ON w.waitlist_id = a.waitlist_id
+                WHERE w.product_id = ?
+                ORDER BY n.notification_id""", productId);
+        assertThat(rows).hasSize(2);
+        assertThat(rows).extracting(row -> row.get("user_id")).containsExactly(buyerA, buyerB);
+        for (Map<String, Object> row : rows) {
+            LocalDateTime expiresAt = (LocalDateTime) row.get("expires_at");
+            String deadline = expiresAt.format(DateTimeFormatter.ofPattern("M월 d일 HH:mm"));
+            assertThat(row.get("type")).isEqualTo("ALLOCATION_RESERVED");
+            assertThat(row.get("title")).isEqualTo("대기하던 상품이 배정되었어요");
+            assertThat(row.get("content")).isEqualTo(
+                    "배정 모찌 %d개가 배정되었어요. %s까지 구매를 확정해 주세요.".formatted(row.get("quantity"), deadline));
+            assertThat(row.get("target_url")).isEqualTo("/mypage");
+            assertThat(row.get("read_at")).isNull();
+            assertThat((LocalDateTime) row.get("created_at"))
+                    .isCloseTo((LocalDateTime) row.get("allocated_at"), within(1, ChronoUnit.SECONDS));
+        }
     }
 
     @Test

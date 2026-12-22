@@ -14,6 +14,8 @@ import com.goingon.reketbackend.domain.inventory.event.StockReturnedEvent;
 import com.goingon.reketbackend.domain.inventory.service.InventoryService;
 import com.goingon.reketbackend.domain.inventory.service.InventoryService.ReleaseReason;
 import com.goingon.reketbackend.domain.inventory.service.InventoryService.StockSnapshot;
+import com.goingon.reketbackend.domain.notification.service.NotificationService;
+import com.goingon.reketbackend.domain.notification.service.NotificationService.AllocationReservedNotice;
 import com.goingon.reketbackend.domain.product.service.ProductService;
 import com.goingon.reketbackend.domain.quota.service.QuotaService;
 import com.goingon.reketbackend.domain.waitlist.service.WaitlistService;
@@ -38,7 +40,7 @@ import java.util.UUID;
  * 취소·만료로 생긴 보류 재고를 기존 대기자에게 배정하고(POL-ALC-001~012, 019, 020), 배정의 확정·거절·만료를 처리한다(POL-ALC-008, 013, 014).
  * <p>
  * 잠금 순서: inventories → products(FOR SHARE) → waitlists(FOR UPDATE, 대기·배정 변경 예외)
- * → (대기자마다) user_product_quotas → waitlists → stock_allocations INSERT → inventories 재UPDATE.
+ * → (대기자마다) user_product_quotas → waitlists → stock_allocations INSERT → inventories 재UPDATE → notifications INSERT.
  * 같은 상품의 배정·대기 변경은 모두 재고 행을 먼저 잠가 상품 단위로 직렬화되므로, 그 뒤 순서는 서로 경쟁하지 않는다.
  * <p>
  * 중복 배정 방어 (allocation-duplicate-defense):
@@ -61,6 +63,7 @@ public class AllocationServiceImpl implements AllocationService {
     private final ProductService productService;
     private final EventService eventService;
     private final WaitlistOrderCreator waitlistOrderCreator;
+    private final NotificationService notificationService;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
@@ -86,6 +89,7 @@ public class AllocationServiceImpl implements AllocationService {
         List<AllocationCandidate> candidates = waitlistService.lockAllocationCandidates(productId);
         Set<Long> usersWithReserved = new HashSet<>(allocationMapper.findUserIdsWithReserved(productId));
 
+        String productName = null; // 실제 배정이 생길 때 한 번만 읽는다
         int left = pending;
         int allocated = 0;
         int count = 0;
@@ -104,7 +108,10 @@ public class AllocationServiceImpl implements AllocationService {
                 continue;
             }
 
-            reserve(productId, candidate, share, now);
+            if (productName == null) {
+                productName = allocationMapper.findProductName(productId);
+            }
+            reserve(productId, productName, candidate, share, now);
             usersWithReserved.add(candidate.userId()); // 같은 사용자의 뒤쪽 대기는 이번 실행에서 보류
             left -= share;
             allocated += share;
@@ -314,7 +321,8 @@ public class AllocationServiceImpl implements AllocationService {
         }
     }
 
-    private void reserve(Long productId, AllocationCandidate candidate, int quantity, LocalDateTime now) {
+    private void reserve(Long productId, String productName, AllocationCandidate candidate, int quantity,
+                         LocalDateTime now) {
         // 대기 수량 → 확보 수량 (POL-LMT-006)
         quotaService.moveWaitingToHeld(productId, candidate.userId(), quantity);
         // 미배정 수량 감소, 순번 유지 (POL-ALC-004, 005)
@@ -323,6 +331,9 @@ public class AllocationServiceImpl implements AllocationService {
         StockAllocation allocation = StockAllocation.reserve(candidate.waitlistId(), quantity, now);
         allocationMapper.insert(allocation);
         inventoryService.holdPendingStock(productId, allocation.getAllocationId(), quantity);
+        // 배정 알림 (POL-ALC-007). 같은 트랜잭션에서 DB 저장만 한다.
+        notificationService.createAllocationReserved(new AllocationReservedNotice(candidate.userId(),
+                allocation.getAllocationId(), productName, quantity, allocation.getExpiresAt()));
     }
 
     private void releasePending(Long productId, int quantity) {

@@ -36,6 +36,13 @@
         AND a.status = 'RESERVED'
     </select>
 
+    <select id="findProductName"
+            resultType="java.lang.String">
+        SELECT p.name
+        FROM products p
+        WHERE p.product_id = #{productId}
+    </select>
+
     <sql id="detailColumns">
         a.allocation_id,
         a.waitlist_id,

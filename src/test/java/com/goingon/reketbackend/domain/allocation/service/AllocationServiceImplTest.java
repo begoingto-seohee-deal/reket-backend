@@ -8,6 +8,8 @@ import com.goingon.reketbackend.domain.event.dto.response.EventDetailResponse;
 import com.goingon.reketbackend.domain.event.service.EventService;
 import com.goingon.reketbackend.domain.inventory.service.InventoryService;
 import com.goingon.reketbackend.domain.inventory.service.InventoryService.StockSnapshot;
+import com.goingon.reketbackend.domain.notification.service.NotificationService;
+import com.goingon.reketbackend.domain.notification.service.NotificationService.AllocationReservedNotice;
 import com.goingon.reketbackend.domain.product.service.ProductService;
 import com.goingon.reketbackend.domain.quota.service.QuotaService;
 import com.goingon.reketbackend.domain.waitlist.service.WaitlistService;
@@ -65,6 +67,8 @@ class AllocationServiceImplTest {
     private ProductService productService;
     @Mock
     private EventService eventService;
+    @Mock
+    private NotificationService notificationService;
     @Spy
     private Clock clock = Clock.fixed(NOW.atZone(TimeConfig.ZONE_ID).toInstant(), TimeConfig.ZONE_ID);
 
@@ -145,6 +149,36 @@ class AllocationServiceImplTest {
         assertThat(allocation.getStatus()).isEqualTo(AllocationStatus.RESERVED);
         assertThat(allocation.getAllocatedAt()).isEqualTo(NOW);
         assertThat(allocation.getExpiresAt()).isEqualTo(NOW.plusHours(3));
+    }
+
+    @Test
+    @DisplayName("배정마다 상품명·수량·확정 기한으로 알림을 저장하고, 상품명은 한 번만 읽는다 (NOTI-001, POL-ALC-007)")
+    void notifiesEachAllocation() {
+        givenPending(5);
+        givenCandidates(new AllocationCandidate(1L, 101L, 3), new AllocationCandidate(2L, 102L, 3));
+        givenUsersWithReserved();
+        given(allocationMapper.findProductName(PRODUCT_ID)).willReturn("딸기 모찌");
+
+        allocationService.allocate(PRODUCT_ID);
+
+        verify(allocationMapper, times(1)).findProductName(PRODUCT_ID);
+        verify(notificationService).createAllocationReserved(
+                new AllocationReservedNotice(101L, 901L, "딸기 모찌", 3, NOW.plusHours(3)));
+        verify(notificationService).createAllocationReserved(
+                new AllocationReservedNotice(102L, 902L, "딸기 모찌", 2, NOW.plusHours(3)));
+    }
+
+    @Test
+    @DisplayName("배정이 없으면 상품명을 읽지 않고 알림도 만들지 않는다")
+    void noNotificationWithoutAllocation() {
+        givenPending(2);
+        givenCandidates(new AllocationCandidate(1L, 101L, 2));
+        givenUsersWithReserved(101L);
+
+        allocationService.allocate(PRODUCT_ID);
+
+        verify(allocationMapper, never()).findProductName(anyLong());
+        verifyNoInteractions(notificationService);
     }
 
     @Test

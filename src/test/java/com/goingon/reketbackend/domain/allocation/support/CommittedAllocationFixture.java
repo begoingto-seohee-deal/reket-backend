@@ -168,6 +168,12 @@ public class CommittedAllocationFixture {
     public void cleanUp() {
         for (Long productId : productIds) {
             jdbcTemplate.update("DELETE FROM inventory_histories WHERE product_id = ?", productId);
+            // 알림이 배정을 참조하므로(fk_notifications_allocation) 배정보다 먼저 지운다
+            jdbcTemplate.update("""
+                    DELETE n FROM notifications n
+                    JOIN stock_allocations a ON a.allocation_id = n.allocation_id
+                    JOIN waitlists w ON w.waitlist_id = a.waitlist_id
+                    WHERE w.product_id = ?""", productId);
             jdbcTemplate.update("""
                     DELETE a FROM stock_allocations a JOIN waitlists w ON w.waitlist_id = a.waitlist_id
                     WHERE w.product_id = ?""", productId);
