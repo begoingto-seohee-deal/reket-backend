@@ -10,7 +10,6 @@ import com.goingon.reketbackend.domain.event.exception.EventErrorCode;
 import com.goingon.reketbackend.domain.event.mapper.EventMapper;
 import com.goingon.reketbackend.domain.store.service.StoreService;
 import com.goingon.reketbackend.global.exception.BusinessException;
-import com.goingon.reketbackend.global.exception.CommonErrorCode;
 import com.goingon.reketbackend.global.response.PageResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -25,6 +24,8 @@ import static java.util.Objects.requireNonNullElse;
 @Service
 @RequiredArgsConstructor
 public class EventServiceImpl implements EventService {
+    private static final int MIN_LEAD_MINUTES = 10;
+
     private final EventMapper eventMapper;
     private final Clock clock;
     private final StoreService storeService;
@@ -54,7 +55,7 @@ public class EventServiceImpl implements EventService {
     @Transactional
     public EventDetailResponse updateEvent(Long userId, Long eventId, UpdateEventRequest request) {
         if (!request.hasChanges()) {
-            throw new BusinessException(CommonErrorCode.INVALID_INPUT);
+            throw new BusinessException(EventErrorCode.EMPTY_EVENT_UPDATE);
         }
 
         SaleEvent event = lockOwnedEvent(userId, eventId);
@@ -71,7 +72,7 @@ public class EventServiceImpl implements EventService {
     @Transactional
     public void deleteEvent(Long userId, Long eventId) {
         SaleEvent event = lockOwnedEvent(userId, eventId);
-        if (!LocalDateTime.now(clock).isBefore(event.getStartAt())) {
+        if (event.getStartAt().isBefore(earliestAllowedStart())) {
             throw new BusinessException(EventErrorCode.EVENT_DELETE_RESTRICTED);
         }
         if (eventMapper.softDelete(eventId) != 1) {
@@ -107,12 +108,16 @@ public class EventServiceImpl implements EventService {
         return event;
     }
 
+    private LocalDateTime earliestAllowedStart() {
+        return LocalDateTime.now(clock).plusMinutes(MIN_LEAD_MINUTES);
+    }
+
     private void validateScheduleUpdate(SaleEvent event, UpdateEventRequest request) {
-        LocalDateTime now = LocalDateTime.now(clock);
-        if (!now.isBefore(event.getStartAt())) {
+        LocalDateTime earliestStart = earliestAllowedStart();
+        if (event.getStartAt().isBefore(earliestStart)) {
             throw new BusinessException(EventErrorCode.EVENT_UPDATE_RESTRICTED);
         }
-        if (request.startAt() != null && !request.startAt().isAfter(now)) {
+        if (request.startAt() != null && request.startAt().isBefore(earliestStart)) {
             throw new BusinessException(EventErrorCode.INVALID_EVENT_START_AT);
         }
         validateEventPeriod(
