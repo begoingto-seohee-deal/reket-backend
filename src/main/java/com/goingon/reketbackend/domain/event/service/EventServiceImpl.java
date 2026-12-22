@@ -2,6 +2,7 @@ package com.goingon.reketbackend.domain.event.service;
 
 import com.goingon.reketbackend.domain.event.dto.request.CreateEventRequest;
 import com.goingon.reketbackend.domain.event.dto.request.EventSearchRequest;
+import com.goingon.reketbackend.domain.event.dto.request.UpdateEventRequest;
 import com.goingon.reketbackend.domain.event.dto.response.EventDetailResponse;
 import com.goingon.reketbackend.domain.event.dto.response.EventListResponse;
 import com.goingon.reketbackend.domain.event.entity.SaleEvent;
@@ -9,6 +10,7 @@ import com.goingon.reketbackend.domain.event.exception.EventErrorCode;
 import com.goingon.reketbackend.domain.event.mapper.EventMapper;
 import com.goingon.reketbackend.domain.store.service.StoreService;
 import com.goingon.reketbackend.global.exception.BusinessException;
+import com.goingon.reketbackend.global.exception.CommonErrorCode;
 import com.goingon.reketbackend.global.response.PageResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -17,6 +19,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
+
+import static java.util.Objects.requireNonNullElse;
 
 @Service
 @RequiredArgsConstructor
@@ -28,12 +32,7 @@ public class EventServiceImpl implements EventService {
     @Override
     @Transactional(readOnly = true)
     public EventDetailResponse getEventDetail(Long eventId) {
-
-        SaleEvent event = eventMapper
-            .findDetailById(eventId)
-            .orElseThrow(() -> new BusinessException(EventErrorCode.EVENT_NOT_FOUND));
-
-        return EventDetailResponse.from(event);
+        return loadDetail(eventId);
     }
 
     @Override
@@ -43,7 +42,7 @@ public class EventServiceImpl implements EventService {
         // 존재하지 않는 상점 → 404
         // 다른 사용자의 상점 → 403
         storeService.validateOwner(request.storeId(), userId);
-        validateEventPeriod(request);
+        validateEventPeriod(request.startAt(), request.endAt(), request.cancelDeadlineAt(), request.allocationEndAt());
         SaleEvent event = request.toEntity();
         eventMapper.insert(event);
 
@@ -51,15 +50,32 @@ public class EventServiceImpl implements EventService {
     }
 
 
-    // 판매 기간 검증
-    private void validateEventPeriod(CreateEventRequest request) {
-        if (!request.startAt().isBefore(request.endAt())
-            || request.endAt().isAfter(request.cancelDeadlineAt())
-            || request.cancelDeadlineAt().isAfter(request.allocationEndAt())) {
+    @Override
+    @Transactional
+    public EventDetailResponse updateEvent(Long userId, Long eventId, UpdateEventRequest request) {
+        if (!request.hasChanges()) {
+            throw new BusinessException(CommonErrorCode.INVALID_INPUT);
+        }
 
-            throw new BusinessException(
-                EventErrorCode.INVALID_EVENT_PERIOD
-            );
+        SaleEvent event = lockOwnedEvent(userId, eventId);
+        validateEventPeriod(
+            requireNonNullElse(request.startAt(), event.getStartAt()),
+            requireNonNullElse(request.endAt(), event.getEndAt()),
+            requireNonNullElse(request.cancelDeadlineAt(), event.getCancelDeadlineAt()),
+            requireNonNullElse(request.allocationEndAt(), event.getAllocationEndAt())
+        );
+        if (eventMapper.updateEvent(eventId, request) != 1) {
+            throw new IllegalStateException("판매 이벤트 수정에 실패했습니다.");
+        }
+        return loadDetail(eventId);
+    }
+
+    @Override
+    @Transactional
+    public void deleteEvent(Long userId, Long eventId) {
+        lockOwnedEvent(userId, eventId);
+        if (eventMapper.softDelete(eventId) != 1) {
+            throw new IllegalStateException("판매 이벤트 삭제에 실패했습니다.");
         }
     }
 
@@ -78,5 +94,24 @@ public class EventServiceImpl implements EventService {
         return PageResponse.of(events, request.page(),request.size(),totalElements);
     }
 
+    private EventDetailResponse loadDetail(Long eventId) {
+        return eventMapper.findDetailById(eventId)
+            .map(EventDetailResponse::from)
+            .orElseThrow(() -> new BusinessException(EventErrorCode.EVENT_NOT_FOUND));
+    }
 
+    private SaleEvent lockOwnedEvent(Long userId, Long eventId) {
+        SaleEvent event = eventMapper.findByIdForUpdate(eventId)
+            .orElseThrow(() -> new BusinessException(EventErrorCode.EVENT_NOT_FOUND));
+        storeService.validateOwner(event.getStoreId(), userId);
+        return event;
+    }
+
+    private void validateEventPeriod(LocalDateTime startAt, LocalDateTime endAt,
+                                     LocalDateTime cancelDeadlineAt, LocalDateTime allocationEndAt) {
+        if (!startAt.isBefore(endAt) || endAt.isAfter(cancelDeadlineAt)
+            || cancelDeadlineAt.isAfter(allocationEndAt)) {
+            throw new BusinessException(EventErrorCode.INVALID_EVENT_PERIOD);
+        }
+    }
 }
