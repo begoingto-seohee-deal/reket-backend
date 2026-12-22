@@ -50,10 +50,11 @@ class EventControllerTest extends InventoryQuotaFixture {
             """, title, eventId);
     }
 
-    // 정렬 테스트에서 추가한 이벤트를 픽스처의 상점 삭제 전에 지운다. (하위 클래스 @AfterEach가 먼저 실행된다)
+    // 정렬·상점 필터 테스트에서 추가한 이벤트와 상점을 픽스처의 상점 삭제 전에 지운다. (하위 클래스 @AfterEach가 먼저 실행된다)
     @AfterEach
     void removeAddedEvents() {
         jdbc.update("DELETE FROM sale_events WHERE title LIKE CONCAT(?, '-%')", title);
+        jdbc.update("DELETE FROM stores WHERE name = CONCAT(?, '-store')", title);
     }
 
     @Test
@@ -246,6 +247,44 @@ class EventControllerTest extends InventoryQuotaFixture {
     @DisplayName("지원하지 않는 정렬 기준은 400 INVALID_INPUT으로 거절한다")
     void rejectUnknownSort(String sort) throws Exception {
         error(get(LIST).param("sort", sort), 400, "INVALID_INPUT");
+    }
+
+    @Test
+    @DisplayName("storeId로 검색하면 해당 상점의 이벤트만 조회하고 건수도 상점 기준이다")
+    void filterByStore() throws Exception {
+        long storeId = jdbc.queryForObject("SELECT store_id FROM sale_events WHERE event_id = ?", Long.class, eventId);
+        long added = insertEvent("same-store", "2099-02-01");
+        jdbc.update("""
+            INSERT INTO stores(user_id, category_id, name, phone_number, business_registration_number)
+            SELECT user_id, category_id, CONCAT(?, '-store'), phone_number, business_registration_number
+            FROM stores WHERE store_id = ?
+            """, title, storeId);
+        long otherStore = jdbc.queryForObject("SELECT store_id FROM stores WHERE name = CONCAT(?, '-store')",
+            Long.class, title);
+        jdbc.update("""
+            INSERT INTO sale_events(store_id, title, start_at, end_at, cancel_deadline_at, allocation_end_at)
+            VALUES (?, CONCAT(?, '-other'), '2099-02-01', '2099-02-02', '2099-02-03', '2099-02-04')
+            """, otherStore, title);
+
+        mvc.perform(get(LIST).param("keyword", title))
+            .andExpect(jsonPath("$.data.totalElements").value(3));
+
+        mvc.perform(get(LIST).param("keyword", title).param("storeId", String.valueOf(storeId))
+                .param("size", "1"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(2))
+            .andExpect(jsonPath("$.data.totalPages").value(2))
+            .andExpect(jsonPath("$.data.content[0].storeId").value(equalTo(storeId), Long.class));
+
+        mvc.perform(get(LIST).param("keyword", title).param("storeId", String.valueOf(storeId)))
+            .andExpect(jsonPath("$.data.content[*].eventId", equalTo(ids(added, eventId))));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-1", "abc"})
+    @DisplayName("잘못된 storeId는 400 INVALID_INPUT으로 거절한다")
+    void rejectInvalidStoreId(String storeId) throws Exception {
+        error(get(LIST).param("storeId", storeId), 400, "INVALID_INPUT");
     }
 
     // JSON 숫자는 Integer로 읽히므로 비교용 ID 목록도 Integer로 맞춘다.
