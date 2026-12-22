@@ -125,7 +125,7 @@ public class WaitlistServiceImpl implements WaitlistService {
         List<WaitlistResponse> content = waitlistMapper
                 .findAllByUserId(userId, request.status(), request.offset(), request.size())
                 .stream()
-                .map(WaitlistResponse::from)
+                .map(waitlist -> WaitlistResponse.of(waitlist, waitlist.getCurrentRank()))
                 .toList();
         long totalElements = waitlistMapper.countByUserId(userId, request.status());
 
