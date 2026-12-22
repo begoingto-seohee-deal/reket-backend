@@ -1,0 +1,47 @@
+package com.goingon.reketbackend.domain.waitlist.mapper;
+
+import com.goingon.reketbackend.domain.waitlist.entity.Waitlist;
+import com.goingon.reketbackend.domain.waitlist.entity.WaitlistStatus;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+
+import java.util.List;
+import java.util.Optional;
+
+@Mapper
+public interface WaitlistMapper {
+
+    int insert(Waitlist waitlist);
+
+    Optional<Waitlist> findById(@Param("waitlistId") Long waitlistId);
+
+    Optional<Waitlist> findByUserIdAndIdempotencyKey(@Param("userId") Long userId,
+                                                     @Param("idempotencyKey") String idempotencyKey);
+
+    List<Waitlist> findAllByUserId(@Param("userId") Long userId,
+                                   @Param("status") WaitlistStatus status,
+                                   @Param("offset") long offset,
+                                   @Param("size") int size);
+
+    long countByUserId(@Param("userId") Long userId,
+                       @Param("status") WaitlistStatus status);
+
+    /**
+     * 같은 상품에서 나보다 앞선(순번이 작은) 진행 중 대기 중 미배정 수량이 남은 건수.
+     */
+    long countAhead(@Param("productId") Long productId,
+                    @Param("queueSequence") Long queueSequence);
+
+    /**
+     * 미배정 수량 변경. 조회 시점의 수량(expected)과 같고 ACTIVE일 때만 바꾼다. 영향 행 수로 경쟁을 감지한다.
+     */
+    int updateRemainingQuantity(@Param("waitlistId") Long waitlistId,
+                                @Param("expectedRemaining") int expectedRemaining,
+                                @Param("newRemaining") int newRemaining);
+
+    /**
+     * 취소. ACTIVE이고 미배정 수량이 expected일 때만 CANCELLED, 미배정 수량 0으로 바꾼다.
+     */
+    int cancel(@Param("waitlistId") Long waitlistId,
+               @Param("expectedRemaining") int expectedRemaining);
+}

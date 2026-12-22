@@ -35,6 +35,7 @@ public class SecurityConfig {
 
     // 구매자도 보는 조회 API. GET만 공개하고 등록·수정·삭제는 인증이 필요하다.
     private static final String[] PUBLIC_GET_PATHS = {
+            "/api/v1/time",
             "/api/v1/categories",
             "/api/v1/stores",
             "/api/v1/stores/*",

@@ -1,0 +1,196 @@
+package com.goingon.reketbackend.domain.waitlist.service;
+
+import com.goingon.reketbackend.domain.inventory.service.InventoryService;
+import com.goingon.reketbackend.domain.inventory.service.InventoryService.StockSnapshot;
+import com.goingon.reketbackend.domain.quota.service.QuotaService;
+import com.goingon.reketbackend.domain.waitlist.dto.request.WaitlistApplyRequest;
+import com.goingon.reketbackend.domain.waitlist.dto.request.WaitlistSearchRequest;
+import com.goingon.reketbackend.domain.waitlist.dto.response.WaitlistApplyResult;
+import com.goingon.reketbackend.domain.waitlist.dto.response.WaitlistResponse;
+import com.goingon.reketbackend.domain.waitlist.entity.Waitlist;
+import com.goingon.reketbackend.domain.waitlist.exception.WaitlistErrorCode;
+import com.goingon.reketbackend.domain.waitlist.mapper.WaitlistMapper;
+import com.goingon.reketbackend.global.exception.BusinessException;
+import com.goingon.reketbackend.global.response.PageResponse;
+import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * 품절 상품 대기열.
+ * 재고·한도·대기를 바꾸는 작업은 해당 상품의 재고 행을 가장 먼저 잠근다. (transaction-policy.md 락 순서)
+ * 재고·한도 변경 메서드(A)는 MANDATORY라 이 클래스의 트랜잭션 안에서 실행된다.
+ */
+@Service
+@RequiredArgsConstructor
+public class WaitlistServiceImpl implements WaitlistService {
+
+    private static final String IDEMPOTENCY_UNIQUE_KEY = "uk_waitlists_idempotency";
+
+    private final WaitlistMapper waitlistMapper;
+    private final InventoryService inventoryService;
+    private final QuotaService quotaService;
+
+    /**
+     * 대기 신청. 호출 순서는 2026-12-18 A/B 합의를 따른다.
+     * 한도 초과는 quotaService.addWaiting이 PURCHASE_LIMIT_EXCEEDED(409)로 던진다.
+     */
+    @Override
+    @Transactional
+    public WaitlistApplyResult apply(Long userId, WaitlistApplyRequest request, String idempotencyKey) {
+        Long productId = request.productId();
+        int quantity = request.quantity();
+
+        // TODO: 판매 종료 후 신규 대기 신청 금지 (POL-END-002)
+        //  ProductService.getProductInfo(productId)로 eventId를 얻고 EventService.getEventDetail(eventId)의 endAt과 비교 (#16)
+
+        // 1. 상품 재고 행 잠금 (상품 단위 직렬화)
+        StockSnapshot stock = inventoryService.lockByProductId(productId);
+
+        // 2. 멱등성 확인. 잠금 이후 첫 조회여야 같은 상품의 동시 재요청이 커밋한 결과를 볼 수 있다.
+        Optional<Waitlist> existing = waitlistMapper.findByUserIdAndIdempotencyKey(userId, idempotencyKey);
+        if (existing.isPresent()) {
+            return replay(existing.get(), productId, quantity);
+        }
+
+        // 3. 대기 신청 가능 여부: 구매 가능 재고로 신청 수량을 채울 수 없을 때만 (POL-WAIT-001)
+        if (stock.availableStock() >= quantity) {
+            throw new BusinessException(WaitlistErrorCode.STOCK_AVAILABLE_FOR_PURCHASE);
+        }
+
+        // 4. 한도 검증 및 대기 수량 증가
+        quotaService.lockOrCreate(productId, userId);
+        quotaService.addWaiting(productId, userId, quantity);
+
+        // 5. 순번 발급 후 저장
+        long queueSequence = inventoryService.issueWaitlistSequence(productId);
+        Waitlist waitlist = Waitlist.create(userId, productId, queueSequence, quantity, idempotencyKey);
+        try {
+            waitlistMapper.insert(waitlist);
+        } catch (DuplicateKeyException e) {
+            throw translateDuplicateKey(e, productId, queueSequence);
+        }
+
+        // 자기 트랜잭션의 INSERT는 조회된다. created_at 등 DB 기본값을 응답에 담는다.
+        return new WaitlistApplyResult(WaitlistResponse.from(findWaitlist(waitlist.getWaitlistId())), true);
+    }
+
+    /**
+     * waitlists의 UNIQUE 제약은 두 개라 위반한 제약 이름으로 원인을 구분한다. 어느 경우든 예외로 한도 변경까지 롤백된다.
+     * - uk_waitlists_idempotency: 같은 키로 다른 상품을 동시에 신청한 경우 → 409 IDEMPOTENCY_KEY_CONFLICT
+     * - 그 밖(uk_waitlists_sequence): 재고 행 잠금 아래에서는 생길 수 없는 순번 중복. 정합성 오류라 500으로 남긴다.
+     */
+    private RuntimeException translateDuplicateKey(DuplicateKeyException e, Long productId, long queueSequence) {
+        String message = e.getMostSpecificCause().getMessage();
+        if (message != null && message.contains(IDEMPOTENCY_UNIQUE_KEY)) {
+            return new BusinessException(WaitlistErrorCode.IDEMPOTENCY_KEY_CONFLICT);
+        }
+        return new IllegalStateException(
+                "대기 순번 중복 등 예상하지 못한 UNIQUE 위반: productId=%d, queueSequence=%d"
+                        .formatted(productId, queueSequence), e);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PageResponse<WaitlistResponse> getMyWaitlists(Long userId, WaitlistSearchRequest request) {
+        List<WaitlistResponse> content = waitlistMapper
+                .findAllByUserId(userId, request.status(), request.offset(), request.size())
+                .stream()
+                .map(WaitlistResponse::from)
+                .toList();
+        long totalElements = waitlistMapper.countByUserId(userId, request.status());
+
+        return PageResponse.of(content, request.page(), request.size(), totalElements);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public WaitlistResponse getWaitlist(Long userId, Long waitlistId) {
+        Waitlist waitlist = findOwnedWaitlist(waitlistId, userId);
+
+        Long currentRank = null;
+        if (waitlist.isActive() && waitlist.getRemainingQuantity() > 0) {
+            currentRank = waitlistMapper.countAhead(waitlist.getProductId(), waitlist.getQueueSequence()) + 1;
+        }
+        return WaitlistResponse.of(waitlist, currentRank);
+    }
+
+    /**
+     * 미배정 수량 감소. 순번은 유지하고 줄인 만큼 한도를 복구한다. (POL-WAIT-006, POL-WAIT-010)
+     */
+    @Override
+    @Transactional
+    public WaitlistResponse decreaseQuantity(Long userId, Long waitlistId, int newQuantity) {
+        Waitlist waitlist = findChangeableWaitlist(waitlistId, userId);
+        int currentRemaining = waitlist.getRemainingQuantity();
+        if (newQuantity >= currentRemaining) {
+            throw new BusinessException(WaitlistErrorCode.INVALID_DECREASE_QUANTITY);
+        }
+
+        inventoryService.lockByProductId(waitlist.getProductId());
+        quotaService.releaseWaiting(waitlist.getProductId(), userId, currentRemaining - newQuantity);
+
+        // 조회 후 잠금 사이에 배정·취소로 바뀌었으면 0건 → 예외로 한도 복구까지 롤백
+        if (waitlistMapper.updateRemainingQuantity(waitlistId, currentRemaining, newQuantity) == 0) {
+            throw new BusinessException(WaitlistErrorCode.WAITLIST_CONCURRENTLY_MODIFIED);
+        }
+
+        waitlist.decreaseRemaining(newQuantity);
+        return WaitlistResponse.from(waitlist);
+    }
+
+    /**
+     * 대기 취소. 미배정 수량만큼 한도를 복구한다. 이미 배정된 수량은 배정 건에서 따로 처리한다. (POL-WAIT-009, 010)
+     */
+    @Override
+    @Transactional
+    public void cancel(Long userId, Long waitlistId) {
+        Waitlist waitlist = findChangeableWaitlist(waitlistId, userId);
+        int currentRemaining = waitlist.getRemainingQuantity();
+
+        inventoryService.lockByProductId(waitlist.getProductId());
+        quotaService.releaseWaiting(waitlist.getProductId(), userId, currentRemaining);
+
+        if (waitlistMapper.cancel(waitlistId, currentRemaining) == 0) {
+            throw new BusinessException(WaitlistErrorCode.WAITLIST_CONCURRENTLY_MODIFIED);
+        }
+    }
+
+    private WaitlistApplyResult replay(Waitlist existing, Long productId, int quantity) {
+        if (!existing.isSameRequest(productId, quantity)) {
+            throw new BusinessException(WaitlistErrorCode.IDEMPOTENCY_KEY_CONFLICT);
+        }
+        return new WaitlistApplyResult(WaitlistResponse.from(existing), false);
+    }
+
+    private Waitlist findWaitlist(Long waitlistId) {
+        return waitlistMapper.findById(waitlistId)
+                .orElseThrow(() -> new BusinessException(WaitlistErrorCode.WAITLIST_NOT_FOUND));
+    }
+
+    private Waitlist findOwnedWaitlist(Long waitlistId, Long userId) {
+        Waitlist waitlist = findWaitlist(waitlistId);
+        if (!waitlist.isOwnedBy(userId)) {
+            throw new BusinessException(WaitlistErrorCode.WAITLIST_ACCESS_DENIED);
+        }
+        return waitlist;
+    }
+
+    /**
+     * 수량 감소·취소가 가능한 대기: 본인 것, ACTIVE, 미배정 수량 있음.
+     */
+    private Waitlist findChangeableWaitlist(Long waitlistId, Long userId) {
+        Waitlist waitlist = findOwnedWaitlist(waitlistId, userId);
+        if (!waitlist.isActive()) {
+            throw new BusinessException(WaitlistErrorCode.WAITLIST_NOT_ACTIVE);
+        }
+        if (waitlist.getRemainingQuantity() == 0) {
+            throw new BusinessException(WaitlistErrorCode.NO_REMAINING_QUANTITY);
+        }
+        return waitlist;
+    }
+}
