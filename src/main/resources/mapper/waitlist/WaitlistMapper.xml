@@ -128,6 +128,43 @@
         FOR UPDATE
     </select>
 
+    <select id="findActiveByUserAndProductForUpdate"
+            resultType="Waitlist">
+        SELECT <include refid="waitlistColumns"/>
+        FROM waitlists
+        WHERE product_id = #{productId}
+        AND user_id = #{userId}
+        AND status = 'ACTIVE'
+        ORDER BY queue_sequence ASC
+        FOR UPDATE
+    </select>
+
+    <update id="terminate">
+        UPDATE waitlists
+        SET status = #{status},
+            remaining_quantity = 0
+        WHERE waitlist_id = #{waitlistId}
+        AND status = 'ACTIVE'
+        AND remaining_quantity = #{expectedRemaining}
+    </update>
+
+    <!-- 재배정 마감이 지난 상품(sale_events.allocation_end_at). now는 Clock으로 계산해 전달한다 -->
+    <select id="findClosableProductIds"
+            resultType="java.lang.Long">
+        SELECT DISTINCT w.product_id
+        FROM waitlists w
+        INNER JOIN products p
+            ON p.product_id = w.product_id
+        INNER JOIN sale_events e
+            ON e.event_id = p.event_id
+        WHERE w.status = 'ACTIVE'
+        AND w.remaining_quantity &gt; 0
+        AND e.allocation_end_at &lt;= #{now}
+        AND w.product_id &gt; #{afterProductId}
+        ORDER BY w.product_id ASC
+        LIMIT #{limit}
+    </select>
+
     <!-- UPDATE 안의 서브쿼리는 잠금 읽기라 같은 트랜잭션에서 방금 바꾼 배정 상태와 커밋된 최신 상태를 본다 -->
     <update id="completeIfFulfilled">
         UPDATE waitlists

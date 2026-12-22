@@ -27,6 +27,13 @@ public interface AllocationMapper {
      */
     Optional<AllocationDetail> findDetailByIdForUpdate(@Param("allocationId") Long allocationId);
 
+    /**
+     * 같은 사용자·상품의 다른 RESERVED 배정을 잠근다. POL-ALC-009 때문에 항상 비어 있어야 한다. (POL-ALC-016 정합성 검사)
+     */
+    List<Long> findOtherReservedIdsForUpdate(@Param("productId") Long productId,
+                                             @Param("userId") Long userId,
+                                             @Param("allocationId") Long allocationId);
+
     List<AllocationDetail> findAllByUserId(@Param("userId") Long userId,
                                            @Param("status") AllocationStatus status,
                                            @Param("offset") long offset,

@@ -11,6 +11,7 @@ import com.goingon.reketbackend.domain.waitlist.dto.request.WaitlistSearchReques
 import com.goingon.reketbackend.domain.waitlist.dto.response.WaitlistApplyResult;
 import com.goingon.reketbackend.domain.waitlist.dto.response.WaitlistResponse;
 import com.goingon.reketbackend.domain.waitlist.entity.Waitlist;
+import com.goingon.reketbackend.domain.waitlist.entity.WaitlistStatus;
 import com.goingon.reketbackend.domain.waitlist.exception.WaitlistErrorCode;
 import com.goingon.reketbackend.domain.waitlist.mapper.WaitlistMapper;
 import com.goingon.reketbackend.global.exception.BusinessException;
@@ -111,6 +112,43 @@ public class WaitlistServiceImpl implements WaitlistService {
                     "잠금 아래에서 대기 미배정 수량이 달라졌습니다. waitlistId=%d, expected=%d"
                             .formatted(waitlistId, expectedRemaining));
         }
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int cancelRemainingOfUser(Long productId, Long userId) {
+        return terminateAll(waitlistMapper.findActiveByUserAndProductForUpdate(productId, userId),
+                WaitlistStatus.CANCELLED);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int closeRemaining(Long productId) {
+        // 미배정 수량이 남은 대기만 (findAllocationCandidatesForUpdate와 같은 조건)
+        return terminateAll(waitlistMapper.findAllocationCandidatesForUpdate(productId), WaitlistStatus.CLOSED);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Long> findClosableProductIds(long afterProductId, int limit) {
+        return waitlistMapper.findClosableProductIds(LocalDateTime.now(clock), afterProductId, limit);
+    }
+
+    /**
+     * 잠근 대기들을 끝낸다. 미배정 수량만큼 대기 한도를 먼저 돌려준다. (잠금 순서: waitlists → quotas, 대기·배정 변경 예외)
+     */
+    private int terminateAll(List<Waitlist> waitlists, WaitlistStatus status) {
+        for (Waitlist waitlist : waitlists) {
+            int remaining = waitlist.getRemainingQuantity();
+            if (remaining > 0) {
+                quotaService.releaseWaiting(waitlist.getProductId(), waitlist.getUserId(), remaining);
+            }
+            if (waitlistMapper.terminate(waitlist.getWaitlistId(), status, remaining) == 0) {
+                throw new IllegalStateException(
+                        "잠금 아래에서 대기 상태가 달라졌습니다. waitlistId=%d".formatted(waitlist.getWaitlistId()));
+            }
+        }
+        return waitlists.size();
     }
 
     @Override

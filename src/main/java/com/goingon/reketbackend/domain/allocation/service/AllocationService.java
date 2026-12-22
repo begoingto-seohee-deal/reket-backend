@@ -30,6 +30,17 @@ public interface AllocationService {
     boolean expire(Long allocationId);
 
     /**
+     * 재배정 마감 처리 (POL-END-006~009). 마감 시각이 지났으면 미배정 대기를 CLOSED로 끝내고 보류 재고를 판매 가능 재고로 돌린다.
+     * 기존 RESERVED 배정은 각자 만료 시각까지 유지한다. 아직 마감 전이면 아무것도 하지 않고 false.
+     */
+    boolean close(Long productId);
+
+    /**
+     * 마감 처리 대상 상품 ID (마감 스케줄러가 afterProductId부터 페이지로 순회)
+     */
+    List<Long> findClosableProductIds(long afterProductId, int limit);
+
+    /**
      * 만료 대상 배정 ID (만료 스케줄러가 afterAllocationId부터 페이지로 순회)
      */
     List<Long> findExpiredAllocationIds(long afterAllocationId, int limit);

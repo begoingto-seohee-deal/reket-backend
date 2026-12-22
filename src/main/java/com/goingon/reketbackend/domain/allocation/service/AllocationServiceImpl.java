@@ -74,12 +74,11 @@ public class AllocationServiceImpl implements AllocationService {
             return AllocationResult.nothing();
         }
 
-        // 2. 재배정 마감 확인. 마감 정각부터는 새로 배정하지 않고 보류 재고를 반환한다. (POL-END-006, 009)
-        //    마감 후 남은 대기의 CLOSED 처리는 마감 처리(③)가 맡는다.
+        // 2. 재배정 마감 확인. 마감 정각부터는 새로 배정하지 않고 마감 처리한다. (POL-END-006, 008, 009)
+        //    판매 종료 후라도 마감 전이면 계속 배정한다. (POL-END-004, 005)
         LocalDateTime now = LocalDateTime.now(clock);
-        Long eventId = productService.getEventIdForShare(productId);
-        if (!now.isBefore(eventService.getEventDetail(eventId).getAllocationEndAt())) {
-            releasePending(productId, pending);
+        if (isAllocationClosed(productId, now)) {
+            closeAfterDeadline(productId, pending);
             return AllocationResult.releasedOnly(pending);
         }
 
@@ -174,8 +173,6 @@ public class AllocationServiceImpl implements AllocationService {
         inventoryService.lockByProductId(found.getProductId());
         AllocationDetail locked = lockResolvable(allocationId, now);
         release(locked, AllocationStatus.REJECTED, ReleaseReason.REJECTED, now);
-
-        // TODO(#41): 같은 사용자·상품의 남은 대기 일괄 취소(POL-ALC-015), POL-ALC-016 정합성 검사
         return AllocationResponse.from(findDetail(allocationId));
     }
 
@@ -195,9 +192,24 @@ public class AllocationServiceImpl implements AllocationService {
             return false;
         }
         release(locked, AllocationStatus.EXPIRED, ReleaseReason.EXPIRED, now);
-
-        // TODO(#41): 같은 사용자·상품의 남은 대기 일괄 취소(POL-ALC-015), POL-ALC-016 정합성 검사
         return true;
+    }
+
+    @Override
+    @Transactional
+    public boolean close(Long productId) {
+        StockSnapshot stock = inventoryService.lockByProductId(productId);
+        if (!isAllocationClosed(productId, LocalDateTime.now(clock))) {
+            return false;
+        }
+        closeAfterDeadline(productId, stock.pendingStock());
+        return true;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Long> findClosableProductIds(long afterProductId, int limit) {
+        return waitlistService.findClosableProductIds(afterProductId, limit);
     }
 
     @Override
@@ -207,16 +219,58 @@ public class AllocationServiceImpl implements AllocationService {
     }
 
     /**
-     * 거절·만료 공통: hold → pending, 한도 held 반환, 배정 종료, 커밋 후 다음 대기자 재배정 (POL-ALC-019, 5.5.14)
+     * 거절·만료 공통 (재고·배정 행을 잠근 뒤 호출):
+     * 정합성 검사(POL-ALC-016) → hold → pending, 한도 held 반환, 배정 종료
+     * → 같은 사용자·상품의 남은 대기 취소(POL-ALC-015) → 커밋 후 다음 대기자 재배정 (POL-ALC-019, 5.5.14)
      */
     private void release(AllocationDetail allocation, AllocationStatus status, ReleaseReason reason, LocalDateTime now) {
         Long productId = allocation.getProductId();
+        verifyNoOtherReserved(allocation);
         // 재고 hold → pending (movement_key ALLOC_RETURN:{allocationId})
         inventoryService.returnAllocationToPending(productId, allocation.getAllocationId(), allocation.getQuantity(), reason);
         quotaService.releaseHeld(productId, allocation.getUserId(), allocation.getQuantity());
         resolve(allocation.getAllocationId(), status, now);
+        // 거절·만료는 이 상품을 더 원하지 않는다는 뜻으로 보고 남은 대기를 모두 끝낸다.
+        // 이 사용자 몫으로 보류해 둔 재고도 함께 풀려 다음 배정에서 후순위에게 간다.
+        waitlistService.cancelRemainingOfUser(productId, allocation.getUserId());
         // 커밋 후 StockReturnedEventListener가 새 트랜잭션에서 배정한다. 롤백되면 발행되지 않는다.
         eventPublisher.publishEvent(new StockReturnedEvent(productId));
+    }
+
+    /**
+     * POL-ALC-009(미확정 배정이 있으면 추가 배정 안 함) 때문에 같은 사용자·상품의 다른 RESERVED 배정은 생길 수 없다.
+     * 그래서 POL-ALC-016(관련 미확정 배정 취소)은 실행할 일이 없고, 발견되면 정합성 오류로 보고 전체를 롤백한다. (2026-12-22 회의록 2번)
+     */
+    private void verifyNoOtherReserved(AllocationDetail allocation) {
+        List<Long> others = allocationMapper.findOtherReservedIdsForUpdate(
+                allocation.getProductId(), allocation.getUserId(), allocation.getAllocationId());
+        if (!others.isEmpty()) {
+            log.error("같은 사용자·상품에 미확정 배정이 여러 건 있습니다. allocationId={}, others={}",
+                    allocation.getAllocationId(), others);
+            throw new IllegalStateException(
+                    "같은 사용자·상품에 미확정 배정이 여러 건 있습니다. allocationId=%d, others=%s"
+                            .formatted(allocation.getAllocationId(), others));
+        }
+    }
+
+    /**
+     * 재배정 마감 시각이 지났는지. 판매 시작 후에는 이벤트 일정이 바뀌지 않으므로(10분 규칙, #33) 잠금 없이 읽는다.
+     */
+    private boolean isAllocationClosed(Long productId, LocalDateTime now) {
+        Long eventId = productService.getEventIdForShare(productId);
+        return !now.isBefore(eventService.getEventDetail(eventId).getAllocationEndAt());
+    }
+
+    /**
+     * 마감 처리: 미배정 대기 CLOSED + 대기 한도 반환(POL-END-008), 보류 재고 → 판매 가능(POL-END-009).
+     * RESERVED 배정은 건드리지 않는다. 이후 거절·만료로 돌아오는 재고는 다시 이 처리로 판매 가능 재고가 된다. (POL-END-007)
+     */
+    private void closeAfterDeadline(Long productId, int pending) {
+        int closed = waitlistService.closeRemaining(productId);
+        if (pending > 0) {
+            releasePending(productId, pending);
+        }
+        log.info("재배정 마감 처리 productId={}, closedWaitlists={}, releasedPending={}", productId, closed, pending);
     }
 
     private void resolve(Long allocationId, AllocationStatus status, LocalDateTime now) {
