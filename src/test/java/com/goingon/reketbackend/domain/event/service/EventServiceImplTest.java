@@ -1,6 +1,8 @@
 package com.goingon.reketbackend.domain.event.service;
 
 import com.goingon.reketbackend.domain.event.dto.request.CreateEventRequest;
+import com.goingon.reketbackend.domain.event.dto.request.UpdateEventRequest;
+import com.goingon.reketbackend.domain.event.entity.SaleEvent;
 import com.goingon.reketbackend.domain.event.exception.EventErrorCode;
 import com.goingon.reketbackend.domain.event.mapper.EventMapper;
 import com.goingon.reketbackend.domain.store.service.StoreService;
@@ -9,17 +11,22 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class EventServiceImplTest {
@@ -39,6 +46,39 @@ class EventServiceImplTest {
     // 테스트할 실제 Service 객체 생성 및 Mock 의존성 주입
     @InjectMocks
     private EventServiceImpl eventService;
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PATCH", "DELETE"})
+    @DisplayName("이벤트를 먼저 잠그고 저장된 상점의 소유권을 확인한 후 변경한다")
+    void lockBeforeWrite(String method) {
+        LocalDateTime start = LocalDateTime.of(2030, 1, 1, 10, 0);
+        SaleEvent event = SaleEvent.builder().storeId(7L).startAt(start).endAt(start.plusHours(1))
+            .cancelDeadlineAt(start.plusHours(2)).allocationEndAt(start.plusHours(3)).build();
+        when(eventMapper.findByIdForUpdate(5L)).thenReturn(Optional.of(event));
+        var order = inOrder(eventMapper, storeService);
+
+        if (method.equals("PATCH")) {
+            var request = new UpdateEventRequest("수정", null, null, null, null, null, null);
+            when(eventMapper.updateEvent(5L, request)).thenReturn(1);
+            when(eventMapper.findDetailById(5L)).thenReturn(Optional.of(event));
+
+            eventService.updateEvent(3L, 5L, request);
+
+            order.verify(eventMapper).findByIdForUpdate(5L);
+            order.verify(storeService).validateOwner(7L, 3L);
+            order.verify(eventMapper).updateEvent(5L, request);
+            order.verify(eventMapper).findDetailById(5L);
+        } else {
+            when(eventMapper.softDelete(5L)).thenReturn(1);
+
+            eventService.deleteEvent(3L, 5L);
+
+            order.verify(eventMapper).findByIdForUpdate(5L);
+            order.verify(storeService).validateOwner(7L, 3L);
+            order.verify(eventMapper).softDelete(5L);
+        }
+        verifyNoMoreInteractions(eventMapper, storeService);
+    }
 
     @ParameterizedTest(name = "{0}")
     @CsvSource({
