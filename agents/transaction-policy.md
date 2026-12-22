@@ -112,7 +112,7 @@
 | 거절·만료 | 같은 사용자·상품의 다른 RESERVED 배정 `FOR UPDATE` 확인(있으면 정합성 오류, POL-ALC-016) → `inventoryService.returnAllocationToPending`(A, hold → pending, `ALLOC_RETURN:{allocationId}`) → `quotaService.releaseHeld`(A) → 배정 REJECTED/EXPIRED → 같은 사용자·상품의 진행 중 대기 `FOR UPDATE` → `quotaService.releaseWaiting` → 대기 CANCELLED(POL-ALC-015) → `StockReturnedEvent` 발행(커밋 후 다음 대기자 재배정) |
 
 - 만료는 스케줄러(1분)가 `RESERVED AND expires_at <= now`(now는 Clock)로 찾아 배정마다 독립 트랜잭션으로 처리한다. 확정과 만료가 동시에 와도 재고 잠금 후 재확인으로 하나만 성공한다.
-- 주문 기능(A) 연동 전에는 `UnavailableWaitlistOrderCreator`가 확정을 501로 거절한다. A가 `WaitlistOrderCreator`를 구현하면 이 클래스를 삭제한다.
+- `WaitlistOrderCreator` 구현은 `WaitlistOrderCreatorImpl`(A, #53). 순서: 한도 held → confirmed → orders·order_items INSERT(WAITLIST, CONFIRMED, `ALLOCATION:{allocationId}`) → 재고 hold → confirmed(`ORDER_CONFIRM:{orderItemId}`). 한도를 주문보다 먼저 바꿔 공통 순서(quotas → orders)를 지킨다.
 
 ## 재배정 마감 처리 (5.5, #41)
 

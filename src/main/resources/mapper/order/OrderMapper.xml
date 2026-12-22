@@ -24,17 +24,17 @@
     <insert id="insertOrder" parameterType="Order" useGeneratedKeys="true" keyProperty="orderId">
         INSERT INTO orders (
             user_id, event_id, order_type, status, total_price,
-            reserved_at, expires_at, idempotency_key
+            reserved_at, expires_at, confirmed_at, idempotency_key
         )
         VALUES (
             #{userId}, #{eventId}, #{orderType}, #{status}, #{totalPrice},
-            #{reservedAt}, #{expiresAt}, #{idempotencyKey}
+            #{reservedAt}, #{expiresAt}, #{confirmedAt}, #{idempotencyKey}
         )
     </insert>
 
     <insert id="insertItem" parameterType="OrderItem" useGeneratedKeys="true" keyProperty="orderItemId">
-        INSERT INTO order_items (order_id, product_id, product_name, quantity, unit_price)
-        VALUES (#{orderId}, #{productId}, #{productName}, #{quantity}, #{unitPrice})
+        INSERT INTO order_items (order_id, product_id, allocation_id, product_name, quantity, unit_price)
+        VALUES (#{orderId}, #{productId}, #{allocationId}, #{productName}, #{quantity}, #{unitPrice})
     </insert>
 
     <select id="findByUserIdAndIdempotencyKey" resultType="Order">
@@ -62,7 +62,7 @@
     </select>
 
     <select id="findItemsByOrderId" resultType="OrderItem">
-        SELECT order_item_id, order_id, product_id, product_name, quantity, unit_price
+        SELECT order_item_id, order_id, product_id, allocation_id, product_name, quantity, unit_price
         FROM order_items
         WHERE order_id = #{orderId}
         ORDER BY product_id ASC

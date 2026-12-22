@@ -15,7 +15,7 @@ import java.time.LocalDateTime;
  * 배정 확정 트랜잭션 안에서 호출된다(MANDATORY). 호출 전에 재고 행과 배정 행이 잠겨 있다.
  * 이후 이 WAITLIST 주문이 취소돼도 대기는 COMPLETED로 두고, 재고(confirmed → pending)·한도 차감·재고 반환 이벤트는 주문 취소가 처리한다.
  * <p>
- * 주문 기능이 생기기 전까지는 {@link UnavailableWaitlistOrderCreator}가 등록되어 확정 요청을 거절한다.
+ * 구현: {@code order.service.WaitlistOrderCreatorImpl} (#53)
  */
 public interface WaitlistOrderCreator {
 

@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 @AllArgsConstructor
 public enum OrderErrorCode implements ErrorCode {
     IDEMPOTENCY_KEY_REQUIRED(HttpStatus.BAD_REQUEST, "Idempotency-Key 헤더가 필요합니다. (1~100자)"),
+    RESERVED_IDEMPOTENCY_KEY(HttpStatus.BAD_REQUEST, "ALLOCATION:으로 시작하는 Idempotency-Key는 사용할 수 없습니다."),
     IDEMPOTENCY_KEY_CONFLICT(HttpStatus.CONFLICT, "같은 Idempotency-Key로 다른 주문이 이미 처리되었거나 처리 중입니다."),
     DUPLICATE_ORDER_ITEM(HttpStatus.BAD_REQUEST, "같은 상품을 중복해서 주문할 수 없습니다."),
     INVALID_ORDER_ITEM(HttpStatus.BAD_REQUEST, "해당 판매 이벤트의 상품이 아닙니다."),
