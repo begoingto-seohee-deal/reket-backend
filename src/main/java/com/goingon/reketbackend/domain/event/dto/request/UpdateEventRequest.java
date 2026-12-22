@@ -21,7 +21,10 @@ public record UpdateEventRequest(
     LocalDateTime allocationEndAt
 ) {
     public boolean hasChanges() {
-        return title != null || description != null || imageUrl != null
-            || startAt != null || endAt != null || cancelDeadlineAt != null || allocationEndAt != null;
+        return title != null || description != null || imageUrl != null || hasScheduleChanges();
+    }
+
+    public boolean hasScheduleChanges() {
+        return startAt != null || endAt != null || cancelDeadlineAt != null || allocationEndAt != null;
     }
 }

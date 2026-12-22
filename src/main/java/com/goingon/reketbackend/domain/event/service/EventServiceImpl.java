@@ -58,12 +58,9 @@ public class EventServiceImpl implements EventService {
         }
 
         SaleEvent event = lockOwnedEvent(userId, eventId);
-        validateEventPeriod(
-            requireNonNullElse(request.startAt(), event.getStartAt()),
-            requireNonNullElse(request.endAt(), event.getEndAt()),
-            requireNonNullElse(request.cancelDeadlineAt(), event.getCancelDeadlineAt()),
-            requireNonNullElse(request.allocationEndAt(), event.getAllocationEndAt())
-        );
+        if (request.hasScheduleChanges()) {
+            validateScheduleUpdate(event, request);
+        }
         if (eventMapper.updateEvent(eventId, request) != 1) {
             throw new IllegalStateException("판매 이벤트 수정에 실패했습니다.");
         }
@@ -73,7 +70,10 @@ public class EventServiceImpl implements EventService {
     @Override
     @Transactional
     public void deleteEvent(Long userId, Long eventId) {
-        lockOwnedEvent(userId, eventId);
+        SaleEvent event = lockOwnedEvent(userId, eventId);
+        if (!LocalDateTime.now(clock).isBefore(event.getStartAt())) {
+            throw new BusinessException(EventErrorCode.EVENT_DELETE_RESTRICTED);
+        }
         if (eventMapper.softDelete(eventId) != 1) {
             throw new IllegalStateException("판매 이벤트 삭제에 실패했습니다.");
         }
@@ -105,6 +105,22 @@ public class EventServiceImpl implements EventService {
             .orElseThrow(() -> new BusinessException(EventErrorCode.EVENT_NOT_FOUND));
         storeService.validateOwner(event.getStoreId(), userId);
         return event;
+    }
+
+    private void validateScheduleUpdate(SaleEvent event, UpdateEventRequest request) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (!now.isBefore(event.getStartAt())) {
+            throw new BusinessException(EventErrorCode.EVENT_UPDATE_RESTRICTED);
+        }
+        if (request.startAt() != null && !request.startAt().isAfter(now)) {
+            throw new BusinessException(EventErrorCode.INVALID_EVENT_START_AT);
+        }
+        validateEventPeriod(
+            requireNonNullElse(request.startAt(), event.getStartAt()),
+            requireNonNullElse(request.endAt(), event.getEndAt()),
+            requireNonNullElse(request.cancelDeadlineAt(), event.getCancelDeadlineAt()),
+            requireNonNullElse(request.allocationEndAt(), event.getAllocationEndAt())
+        );
     }
 
     private void validateEventPeriod(LocalDateTime startAt, LocalDateTime endAt,
