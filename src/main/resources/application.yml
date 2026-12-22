@@ -44,3 +44,4 @@ reket:
   allocation:
     retry-delay: PT1M        # 보류 재고 보완 배정 주기 (ISO-8601). 이벤트 유실·리스너 실패분을 메운다
     expire-delay: PT1M       # 3시간 지난 배정 만료 주기 (ISO-8601)
+    close-delay: PT1M        # 재배정 마감 처리 주기 (ISO-8601)
