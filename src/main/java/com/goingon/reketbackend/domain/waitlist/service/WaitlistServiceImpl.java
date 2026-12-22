@@ -18,6 +18,7 @@ import com.goingon.reketbackend.global.response.PageResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -86,6 +87,30 @@ public class WaitlistServiceImpl implements WaitlistService {
 
         // 자기 트랜잭션의 INSERT는 조회된다. created_at 등 DB 기본값을 응답에 담는다.
         return new WaitlistApplyResult(WaitlistResponse.from(findWaitlist(waitlist.getWaitlistId())), true);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<AllocationCandidate> lockAllocationCandidates(Long productId) {
+        return waitlistMapper.findAllocationCandidatesForUpdate(productId).stream()
+                .map(waitlist -> new AllocationCandidate(
+                        waitlist.getWaitlistId(), waitlist.getUserId(), waitlist.getRemainingQuantity()))
+                .toList();
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void reduceForAllocation(Long waitlistId, int expectedRemaining, int quantity) {
+        if (quantity <= 0 || quantity > expectedRemaining) {
+            throw new IllegalArgumentException(
+                    "배정 수량이 올바르지 않습니다. waitlistId=%d, remaining=%d, quantity=%d"
+                            .formatted(waitlistId, expectedRemaining, quantity));
+        }
+        if (waitlistMapper.updateRemainingQuantity(waitlistId, expectedRemaining, expectedRemaining - quantity) == 0) {
+            throw new IllegalStateException(
+                    "잠금 아래에서 대기 미배정 수량이 달라졌습니다. waitlistId=%d, expected=%d"
+                            .formatted(waitlistId, expectedRemaining));
+        }
     }
 
     /**

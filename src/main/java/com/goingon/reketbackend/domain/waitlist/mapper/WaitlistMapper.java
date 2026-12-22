@@ -38,6 +38,11 @@ public interface WaitlistMapper {
                     @Param("queueSequence") Long queueSequence);
 
     /**
+     * 배정 대상 대기를 순번 순서로 잠근다. ACTIVE이고 미배정 수량이 남은 대기만.
+     */
+    List<Waitlist> findAllocationCandidatesForUpdate(@Param("productId") Long productId);
+
+    /**
      * 미배정 수량 변경. 조회 시점의 수량(expected)과 같고 ACTIVE일 때만 바꾼다. 영향 행 수로 경쟁을 감지한다.
      */
     int updateRemainingQuantity(@Param("waitlistId") Long waitlistId,
