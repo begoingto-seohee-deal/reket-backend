@@ -114,6 +114,21 @@
         FOR UPDATE
     </select>
 
+    <!-- UPDATE 안의 서브쿼리는 잠금 읽기라 같은 트랜잭션에서 방금 바꾼 배정 상태와 커밋된 최신 상태를 본다 -->
+    <update id="completeIfFulfilled">
+        UPDATE waitlists
+        SET status = 'COMPLETED'
+        WHERE waitlist_id = #{waitlistId}
+        AND status = 'ACTIVE'
+        AND remaining_quantity = 0
+        AND NOT EXISTS (
+            SELECT 1
+            FROM stock_allocations a
+            WHERE a.waitlist_id = #{waitlistId}
+            AND a.status = 'RESERVED'
+        )
+    </update>
+
     <update id="updateRemainingQuantity">
         UPDATE waitlists
         SET remaining_quantity = #{newRemaining}

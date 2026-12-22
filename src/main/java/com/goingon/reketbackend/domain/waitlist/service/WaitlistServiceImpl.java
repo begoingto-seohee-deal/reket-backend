@@ -113,6 +113,12 @@ public class WaitlistServiceImpl implements WaitlistService {
         }
     }
 
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void completeIfFulfilled(Long waitlistId) {
+        waitlistMapper.completeIfFulfilled(waitlistId);
+    }
+
     /**
      * 판매 기간 안에서만 대기 신청을 받는다. 시작 시각 정각부터 가능, 종료 시각 정각부터 불가. (POL-ORD-001과 같은 경계)
      * - 판매 시작 전: 구매가 불가능한 시점의 대기는 판매 시작 전 상품 수정(한도·초기 재고·삭제)과 어긋난다. (12/22 A 합의)

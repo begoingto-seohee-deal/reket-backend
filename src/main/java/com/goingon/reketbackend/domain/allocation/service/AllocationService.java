@@ -1,6 +1,38 @@
 package com.goingon.reketbackend.domain.allocation.service;
 
+import com.goingon.reketbackend.domain.allocation.dto.request.AllocationSearchRequest;
+import com.goingon.reketbackend.domain.allocation.dto.response.AllocationConfirmResponse;
+import com.goingon.reketbackend.domain.allocation.dto.response.AllocationResponse;
+import com.goingon.reketbackend.global.response.PageResponse;
+
+import java.util.List;
+
 public interface AllocationService {
+
+    PageResponse<AllocationResponse> getMyAllocations(Long userId, AllocationSearchRequest request);
+
+    AllocationResponse getAllocation(Long userId, Long allocationId);
+
+    /**
+     * 배정 상품 구매 확정. 만료 시각 전(now < expires_at)에만 가능하다. (POL-ALC-008)
+     */
+    AllocationConfirmResponse confirm(Long userId, Long allocationId);
+
+    /**
+     * 배정 거절. 재고는 보류 상태로 돌아가 커밋 후 다음 대기자에게 재배정된다. (POL-ALC-013, 019)
+     */
+    AllocationResponse reject(Long userId, Long allocationId);
+
+    /**
+     * 만료 스케줄러용. 만료 시각이 지난 RESERVED 배정을 만료한다.
+     * 이미 처리됐거나(확정·거절·만료) 아직 만료 전이면 아무것도 하지 않고 false. (POL-ALC-014)
+     */
+    boolean expire(Long allocationId);
+
+    /**
+     * 만료 대상 배정 ID (만료 스케줄러가 afterAllocationId부터 페이지로 순회)
+     */
+    List<Long> findExpiredAllocationIds(long afterAllocationId, int limit);
 
     /**
      * 상품의 보류 재고(pending)를 대기 순번대로 배정한다.
