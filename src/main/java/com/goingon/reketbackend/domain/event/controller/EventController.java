@@ -2,6 +2,7 @@ package com.goingon.reketbackend.domain.event.controller;
 
 import com.goingon.reketbackend.domain.event.dto.request.CreateEventRequest;
 import com.goingon.reketbackend.domain.event.dto.request.EventSearchRequest;
+import com.goingon.reketbackend.domain.event.dto.request.UpdateEventRequest;
 import com.goingon.reketbackend.domain.event.dto.response.EventDetailResponse;
 import com.goingon.reketbackend.domain.event.dto.response.EventListResponse;
 import com.goingon.reketbackend.domain.event.service.EventService;
@@ -41,6 +42,24 @@ public class EventController {
 
         // 2. 생성된 이벤트 ID를 공통 응답 객체에 담아 반환
         return ok(eventId);
+    }
+
+    @PatchMapping("/{eventId}")
+    public ApiResponse<EventDetailResponse> updateEvent(
+        @AuthenticationPrincipal Long userId,
+        @PathVariable("eventId") Long eventId,
+        @Valid @RequestBody UpdateEventRequest request
+    ) {
+        return ok(eventService.updateEvent(userId, eventId, request));
+    }
+
+    @DeleteMapping("/{eventId}")
+    public ApiResponse<Void> deleteEvent(
+        @AuthenticationPrincipal Long userId,
+        @PathVariable("eventId") Long eventId
+    ) {
+        eventService.deleteEvent(userId, eventId);
+        return ok();
     }
 
     @GetMapping
