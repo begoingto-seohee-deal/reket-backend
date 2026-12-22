@@ -47,6 +47,11 @@ public interface WaitlistMapper {
     List<Waitlist> findAllocationCandidatesForUpdate(@Param("productId") Long productId);
 
     /**
+     * 미배정 수량이 0이고 RESERVED 배정이 없을 때만 COMPLETED. 조건에 안 맞으면 0건(정상).
+     */
+    int completeIfFulfilled(@Param("waitlistId") Long waitlistId);
+
+    /**
      * 미배정 수량 변경. 조회 시점의 수량(expected)과 같고 ACTIVE일 때만 바꾼다. 영향 행 수로 경쟁을 감지한다.
      */
     int updateRemainingQuantity(@Param("waitlistId") Long waitlistId,

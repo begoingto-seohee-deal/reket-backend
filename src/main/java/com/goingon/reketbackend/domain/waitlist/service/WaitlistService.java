@@ -34,6 +34,11 @@ public interface WaitlistService {
      */
     void reduceForAllocation(Long waitlistId, int expectedRemaining, int quantity);
 
+    /**
+     * 미배정 수량이 0이고 미확정(RESERVED) 배정이 더 없으면 대기를 COMPLETED로 바꾼다. 배정 확정 직후 호출한다.
+     */
+    void completeIfFulfilled(Long waitlistId);
+
     record AllocationCandidate(Long waitlistId, Long userId, int remainingQuantity) {
     }
 }

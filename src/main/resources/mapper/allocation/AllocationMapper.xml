@@ -36,4 +36,83 @@
         AND a.status = 'RESERVED'
     </select>
 
+    <sql id="detailColumns">
+        a.allocation_id,
+        a.waitlist_id,
+        w.user_id,
+        w.product_id,
+        a.quantity,
+        a.status,
+        a.allocated_at,
+        a.expires_at,
+        a.resolved_at
+    </sql>
+
+    <select id="findDetailById"
+            resultType="AllocationDetail">
+        SELECT <include refid="detailColumns"/>
+        FROM stock_allocations a
+        INNER JOIN waitlists w
+            ON w.waitlist_id = a.waitlist_id
+        WHERE a.allocation_id = #{allocationId}
+    </select>
+
+    <select id="findDetailByIdForUpdate"
+            resultType="AllocationDetail">
+        SELECT <include refid="detailColumns"/>
+        FROM stock_allocations a
+        INNER JOIN waitlists w
+            ON w.waitlist_id = a.waitlist_id
+        WHERE a.allocation_id = #{allocationId}
+        FOR UPDATE OF a
+    </select>
+
+    <!-- 목록 조회와 COUNT의 조건을 같게 유지한다 -->
+    <sql id="userCondition">
+        WHERE w.user_id = #{userId}
+        <if test="status != null">
+            AND a.status = #{status}
+        </if>
+    </sql>
+
+    <select id="findAllByUserId"
+            resultType="AllocationDetail">
+        SELECT <include refid="detailColumns"/>
+        FROM stock_allocations a
+        INNER JOIN waitlists w
+            ON w.waitlist_id = a.waitlist_id
+        <include refid="userCondition"/>
+        ORDER BY a.allocated_at DESC, a.allocation_id DESC
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="countByUserId"
+            resultType="long">
+        SELECT COUNT(*)
+        FROM stock_allocations a
+        INNER JOIN waitlists w
+            ON w.waitlist_id = a.waitlist_id
+        <include refid="userCondition"/>
+    </select>
+
+    <update id="resolve">
+        UPDATE stock_allocations
+        SET status = #{status},
+            resolved_at = #{resolvedAt}
+        WHERE allocation_id = #{allocationId}
+        AND status = 'RESERVED'
+    </update>
+
+    <!-- idx_allocations_expiration (status, expires_at). now는 Clock으로 계산해 전달한다 (DB NOW() 금지) -->
+    <select id="findExpiredIds"
+            resultType="java.lang.Long">
+        SELECT allocation_id
+        FROM stock_allocations
+        WHERE status = 'RESERVED'
+        AND expires_at &lt;= #{now}
+        AND allocation_id &gt; #{afterAllocationId}
+        ORDER BY allocation_id ASC
+        LIMIT #{limit}
+    </select>
+
 </mapper>
