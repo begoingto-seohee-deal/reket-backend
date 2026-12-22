@@ -243,15 +243,17 @@ class AllocationServiceImplTest {
     }
 
     @Test
-    @DisplayName("재배정 마감 정각부터는 배정하지 않고 보류 재고 전부를 반환한다 (POL-END-006, 009)")
-    void releaseAllAfterAllocationDeadline() {
+    @DisplayName("재배정 마감 정각부터는 배정하지 않고 마감 처리한다: 미배정 대기 CLOSED, 보류 재고 전부 반환 (POL-END-006, 008, 009)")
+    void closeAfterAllocationDeadline() {
         givenPending(3);
         given(eventService.getEventDetail(EVENT_ID)).willReturn(event(NOW));
 
         AllocationResult result = allocationService.allocate(PRODUCT_ID);
 
+        verify(waitlistService).closeRemaining(PRODUCT_ID);
         verify(inventoryService).releasePendingStock(eq(PRODUCT_ID), eq(3), anyString());
-        verifyNoInteractions(waitlistService, quotaService, allocationMapper);
+        verify(waitlistService, never()).lockAllocationCandidates(anyLong());
+        verifyNoInteractions(quotaService, allocationMapper);
         assertThat(result).isEqualTo(AllocationResult.releasedOnly(3));
     }
 

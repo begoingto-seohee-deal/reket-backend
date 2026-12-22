@@ -157,7 +157,7 @@ class AllocationFlowTest {
     }
 
     @Test
-    @DisplayName("재배정 마감이 지나면 배정하지 않고 보류 재고를 반환한다. 대기는 그대로 둔다(CLOSED 처리는 마감 처리 단계) (POL-END-006, 009)")
+    @DisplayName("재배정 마감이 지나면 배정하지 않고 마감 처리한다: 보류 재고 반환, 미배정 대기 CLOSED + 대기 한도 반환 (POL-END-006, 008, 009)")
     void releaseAfterAllocationDeadline() {
         Long waitA = apply(buyerA, 2, "a-1");
         LocalDateTime now = LocalDateTime.now(clock);
@@ -171,8 +171,10 @@ class AllocationFlowTest {
 
         assertThat(result).isEqualTo(AllocationResult.releasedOnly(2));
         assertInventory(2, 0, TOTAL_STOCK - 2, 0);
-        assertThat(remaining(waitA)).isEqualTo(2);
-        assertQuota(buyerA, 2, 0);
+        assertThat(remaining(waitA)).isZero();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT status FROM waitlists WHERE waitlist_id = ?", String.class, waitA)).isEqualTo("CLOSED");
+        assertQuota(buyerA, 0, 0);
         assertThat(allocations()).isEmpty();
     }
 

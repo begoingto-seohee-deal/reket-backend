@@ -511,6 +511,57 @@ class WaitlistServiceImplTest {
     }
 
     @Nested
+    @DisplayName("배정 거절·만료 후 정리, 재배정 마감 (#41)")
+    class TerminateForAllocation {
+
+        private Waitlist withRemaining(Long waitlistId, int remaining) {
+            Waitlist waitlist = waitlist(USER_ID, 5, remaining, WaitlistStatus.ACTIVE);
+            ReflectionTestUtils.setField(waitlist, "waitlistId", waitlistId);
+            return waitlist;
+        }
+
+        @Test
+        @DisplayName("같은 사용자·상품의 진행 중 대기를 모두 CANCELLED로 끝내고, 미배정 수량이 있는 것만 대기 한도를 돌려준다 (POL-ALC-015)")
+        void cancelRemainingOfUser() {
+            given(waitlistMapper.findActiveByUserAndProductForUpdate(PRODUCT_ID, USER_ID))
+                    .willReturn(List.of(withRemaining(1L, 0), withRemaining(2L, 3)));
+            given(waitlistMapper.terminate(anyLong(), any(), anyInt())).willReturn(1);
+
+            assertThat(waitlistService.cancelRemainingOfUser(PRODUCT_ID, USER_ID)).isEqualTo(2);
+
+            verify(quotaService).releaseWaiting(PRODUCT_ID, USER_ID, 3);
+            verify(quotaService, never()).releaseWaiting(PRODUCT_ID, USER_ID, 0);
+            verify(waitlistMapper).terminate(1L, WaitlistStatus.CANCELLED, 0);
+            verify(waitlistMapper).terminate(2L, WaitlistStatus.CANCELLED, 3);
+        }
+
+        @Test
+        @DisplayName("재배정 마감: 미배정 수량이 남은 대기를 CLOSED로 끝내고 대기 한도를 돌려준다 (POL-END-008)")
+        void closeRemaining() {
+            given(waitlistMapper.findAllocationCandidatesForUpdate(PRODUCT_ID))
+                    .willReturn(List.of(withRemaining(3L, 2)));
+            given(waitlistMapper.terminate(3L, WaitlistStatus.CLOSED, 2)).willReturn(1);
+
+            assertThat(waitlistService.closeRemaining(PRODUCT_ID)).isEqualTo(1);
+
+            InOrder order = inOrder(quotaService, waitlistMapper);
+            order.verify(quotaService).releaseWaiting(PRODUCT_ID, USER_ID, 2);
+            order.verify(waitlistMapper).terminate(3L, WaitlistStatus.CLOSED, 2);
+        }
+
+        @Test
+        @DisplayName("잠근 뒤 종료가 0건이면 정합성 오류")
+        void terminateMissIsIntegrityError() {
+            given(waitlistMapper.findAllocationCandidatesForUpdate(PRODUCT_ID))
+                    .willReturn(List.of(withRemaining(3L, 2)));
+            given(waitlistMapper.terminate(3L, WaitlistStatus.CLOSED, 2)).willReturn(0);
+
+            assertThatThrownBy(() -> waitlistService.closeRemaining(PRODUCT_ID))
+                    .isInstanceOf(IllegalStateException.class);
+        }
+    }
+
+    @Nested
     @DisplayName("상세 조회")
     class Detail {
 

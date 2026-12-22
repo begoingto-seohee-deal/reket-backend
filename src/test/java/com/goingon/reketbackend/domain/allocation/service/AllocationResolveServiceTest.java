@@ -5,10 +5,12 @@ import com.goingon.reketbackend.domain.allocation.entity.AllocationStatus;
 import com.goingon.reketbackend.domain.allocation.exception.AllocationErrorCode;
 import com.goingon.reketbackend.domain.allocation.mapper.AllocationMapper;
 import com.goingon.reketbackend.domain.allocation.service.WaitlistOrderCreator.WaitlistOrderCommand;
+import com.goingon.reketbackend.domain.event.dto.response.EventDetailResponse;
 import com.goingon.reketbackend.domain.event.service.EventService;
 import com.goingon.reketbackend.domain.inventory.event.StockReturnedEvent;
 import com.goingon.reketbackend.domain.inventory.service.InventoryService;
 import com.goingon.reketbackend.domain.inventory.service.InventoryService.ReleaseReason;
+import com.goingon.reketbackend.domain.inventory.service.InventoryService.StockSnapshot;
 import com.goingon.reketbackend.domain.product.service.ProductService;
 import com.goingon.reketbackend.domain.quota.service.QuotaService;
 import com.goingon.reketbackend.domain.waitlist.service.WaitlistService;
@@ -30,6 +32,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -37,6 +40,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
@@ -44,7 +49,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
- * 배정 확정·거절·만료 (5.5.9~5.5.11, #39)
+ * 배정 확정·거절·만료 (5.5.9~5.5.11, #39), 거절·만료 후 정리와 재배정 마감 (5.5.12, 5.5.13, 5.5.17, #41)
  */
 @ExtendWith(MockitoExtension.class)
 class AllocationResolveServiceTest {
@@ -238,7 +243,7 @@ class AllocationResolveServiceTest {
     class Reject {
 
         @Test
-        @DisplayName("재고 잠금 → 배정 행 재확인 → hold→pending → 한도 held 반환 → REJECTED → 재고 반환 이벤트 발행")
+        @DisplayName("재고 잠금 → 배정 행 재확인 → 정합성 검사 → hold→pending → 한도 held 반환 → REJECTED → 남은 대기 취소 → 재고 반환 이벤트")
         void rejectInOrder() {
             givenFound(reserved());
             givenLocked(reserved());
@@ -246,14 +251,31 @@ class AllocationResolveServiceTest {
 
             allocationService.reject(USER_ID, ALLOCATION_ID);
 
-            InOrder order = inOrder(inventoryService, allocationMapper, quotaService, eventPublisher);
+            InOrder order = inOrder(inventoryService, allocationMapper, quotaService, waitlistService, eventPublisher);
             order.verify(inventoryService).lockByProductId(PRODUCT_ID);
             order.verify(allocationMapper).findDetailByIdForUpdate(ALLOCATION_ID);
+            order.verify(allocationMapper).findOtherReservedIdsForUpdate(PRODUCT_ID, USER_ID, ALLOCATION_ID);
             order.verify(inventoryService).returnAllocationToPending(PRODUCT_ID, ALLOCATION_ID, 2, ReleaseReason.REJECTED);
             order.verify(quotaService).releaseHeld(PRODUCT_ID, USER_ID, 2);
             order.verify(allocationMapper).resolve(ALLOCATION_ID, AllocationStatus.REJECTED, NOW);
+            order.verify(waitlistService).cancelRemainingOfUser(PRODUCT_ID, USER_ID);
             order.verify(eventPublisher).publishEvent(new StockReturnedEvent(PRODUCT_ID));
             verifyNoInteractions(waitlistOrderCreator);
+        }
+
+        @Test
+        @DisplayName("같은 사용자·상품에 다른 RESERVED 배정이 있으면 정합성 오류로 보고 아무것도 바꾸지 않는다 (POL-ALC-016)")
+        void otherReservedIsIntegrityError() {
+            givenFound(reserved());
+            givenLocked(reserved());
+            given(allocationMapper.findOtherReservedIdsForUpdate(PRODUCT_ID, USER_ID, ALLOCATION_ID))
+                    .willReturn(List.of(901L));
+
+            assertThatThrownBy(() -> allocationService.reject(USER_ID, ALLOCATION_ID))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("others=[901]");
+            verify(inventoryService, never()).returnAllocationToPending(anyLong(), anyLong(), anyInt(), any());
+            verifyNoInteractions(quotaService, waitlistService, eventPublisher);
         }
 
         @Test
@@ -292,6 +314,7 @@ class AllocationResolveServiceTest {
 
             verify(inventoryService).returnAllocationToPending(PRODUCT_ID, ALLOCATION_ID, 2, ReleaseReason.EXPIRED);
             verify(quotaService).releaseHeld(PRODUCT_ID, USER_ID, 2);
+            verify(waitlistService).cancelRemainingOfUser(PRODUCT_ID, USER_ID);   // POL-ALC-015
             verify(eventPublisher).publishEvent(new StockReturnedEvent(PRODUCT_ID));
         }
 
@@ -327,6 +350,57 @@ class AllocationResolveServiceTest {
 
             assertThat(allocationService.expire(ALLOCATION_ID)).isFalse();
             verifyNoInteractions(quotaService, eventPublisher);
+        }
+    }
+
+    @Nested
+    @DisplayName("재배정 마감 처리")
+    class Close {
+
+        private static final Long EVENT_ID = 50L;
+
+        private void givenAllocationEndAt(LocalDateTime allocationEndAt) {
+            given(productService.getEventIdForShare(PRODUCT_ID)).willReturn(EVENT_ID);
+            given(eventService.getEventDetail(EVENT_ID)).willReturn(EventDetailResponse.builder()
+                    .eventId(EVENT_ID).allocationEndAt(allocationEndAt).build());
+        }
+
+        @Test
+        @DisplayName("마감 정각부터 미배정 대기를 CLOSED로 끝내고 보류 재고를 판매 가능 재고로 돌린다 (POL-END-008, 009)")
+        void closeAfterDeadline() {
+            given(inventoryService.lockByProductId(PRODUCT_ID)).willReturn(new StockSnapshot(0, 3));
+            givenAllocationEndAt(NOW);
+
+            assertThat(allocationService.close(PRODUCT_ID)).isTrue();
+
+            InOrder order = inOrder(inventoryService, waitlistService);
+            order.verify(inventoryService).lockByProductId(PRODUCT_ID);
+            order.verify(waitlistService).closeRemaining(PRODUCT_ID);
+            order.verify(inventoryService).releasePendingStock(eq(PRODUCT_ID), eq(3), startsWith("PENDING_RELEASE:"));
+            verifyNoInteractions(allocationMapper);   // RESERVED 배정은 건드리지 않는다 (POL-END-007)
+        }
+
+        @Test
+        @DisplayName("보류 재고가 없으면 대기만 닫는다")
+        void closeWithoutPending() {
+            given(inventoryService.lockByProductId(PRODUCT_ID)).willReturn(new StockSnapshot(0, 0));
+            givenAllocationEndAt(NOW.minusMinutes(1));
+
+            assertThat(allocationService.close(PRODUCT_ID)).isTrue();
+
+            verify(waitlistService).closeRemaining(PRODUCT_ID);
+            verify(inventoryService, never()).releasePendingStock(anyLong(), anyInt(), any());
+        }
+
+        @Test
+        @DisplayName("마감 전이면 아무것도 하지 않고 false")
+        void notYetClosed() {
+            given(inventoryService.lockByProductId(PRODUCT_ID)).willReturn(new StockSnapshot(0, 3));
+            givenAllocationEndAt(NOW.plusSeconds(1));
+
+            assertThat(allocationService.close(PRODUCT_ID)).isFalse();
+            verifyNoInteractions(waitlistService);
+            verify(inventoryService, never()).releasePendingStock(anyLong(), anyInt(), any());
         }
     }
 }
