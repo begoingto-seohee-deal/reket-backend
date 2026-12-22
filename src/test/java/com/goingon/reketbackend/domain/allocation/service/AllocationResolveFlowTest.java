@@ -25,10 +25,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
@@ -159,7 +161,9 @@ class AllocationResolveFlowTest {
         assertThat(command.quantity()).isEqualTo(2);
         assertThat(command.allocatedAt()).isEqualTo(timestamp("allocated_at", allocationId));
         assertThat(command.expiresAt()).isEqualTo(timestamp("expires_at", allocationId));
-        assertThat(command.confirmedAt()).isEqualTo(timestamp("resolved_at", allocationId));
+        // confirmedAt은 Java now(나노초)이고 DB resolved_at은 DATETIME(6)으로 마이크로초 반올림되어 저장되므로 마이크로초 단위로 비교한다 (#52)
+        assertThat(command.confirmedAt())
+                .isCloseTo(timestamp("resolved_at", allocationId), within(1, ChronoUnit.MICROS));
         assertThat(response.orderId()).isEqualTo(777L);
         assertThat(response.allocation().status().name()).isEqualTo("CONFIRMED");
         assertThat(waitlistStatus(waitA)).isEqualTo("COMPLETED");
