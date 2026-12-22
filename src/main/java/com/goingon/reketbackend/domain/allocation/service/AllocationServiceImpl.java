@@ -7,6 +7,7 @@ import com.goingon.reketbackend.domain.allocation.entity.AllocationDetail;
 import com.goingon.reketbackend.domain.allocation.entity.AllocationStatus;
 import com.goingon.reketbackend.domain.allocation.entity.StockAllocation;
 import com.goingon.reketbackend.domain.allocation.exception.AllocationErrorCode;
+import com.goingon.reketbackend.domain.allocation.service.WaitlistOrderCreator.WaitlistOrderCommand;
 import com.goingon.reketbackend.domain.allocation.mapper.AllocationMapper;
 import com.goingon.reketbackend.domain.event.service.EventService;
 import com.goingon.reketbackend.domain.inventory.event.StockReturnedEvent;
@@ -154,8 +155,9 @@ public class AllocationServiceImpl implements AllocationService {
         inventoryService.lockByProductId(found.getProductId());
         AllocationDetail locked = lockResolvable(allocationId, now);
 
-        Long orderId = waitlistOrderCreator.createWaitlistOrder(
-                userId, allocationId, locked.getProductId(), locked.getQuantity());
+        Long orderId = waitlistOrderCreator.createWaitlistOrder(new WaitlistOrderCommand(
+                userId, allocationId, locked.getProductId(), locked.getQuantity(),
+                locked.getAllocatedAt(), locked.getExpiresAt(), now));
         resolve(allocationId, AllocationStatus.CONFIRMED, now);
         waitlistService.completeIfFulfilled(locked.getWaitlistId());
 

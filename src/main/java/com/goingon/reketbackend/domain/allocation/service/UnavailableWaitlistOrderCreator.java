@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
 public class UnavailableWaitlistOrderCreator implements WaitlistOrderCreator {
 
     @Override
-    public Long createWaitlistOrder(Long userId, Long allocationId, Long productId, int quantity) {
+    public Long createWaitlistOrder(WaitlistOrderCommand command) {
         throw new BusinessException(AllocationErrorCode.ALLOCATION_CONFIRM_NOT_AVAILABLE);
     }
 }

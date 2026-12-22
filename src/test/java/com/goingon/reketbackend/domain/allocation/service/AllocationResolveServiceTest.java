@@ -4,6 +4,7 @@ import com.goingon.reketbackend.domain.allocation.entity.AllocationDetail;
 import com.goingon.reketbackend.domain.allocation.entity.AllocationStatus;
 import com.goingon.reketbackend.domain.allocation.exception.AllocationErrorCode;
 import com.goingon.reketbackend.domain.allocation.mapper.AllocationMapper;
+import com.goingon.reketbackend.domain.allocation.service.WaitlistOrderCreator.WaitlistOrderCommand;
 import com.goingon.reketbackend.domain.event.service.EventService;
 import com.goingon.reketbackend.domain.inventory.event.StockReturnedEvent;
 import com.goingon.reketbackend.domain.inventory.service.InventoryService;
@@ -102,6 +103,14 @@ class AllocationResolveServiceTest {
         }
     }
 
+    /**
+     * reserved()의 배정으로 확정할 때 주문 쪽에 넘기는 값: 배정 시각·만료 시각, 확정 시각 = 배정 resolved_at과 같은 now
+     */
+    private static WaitlistOrderCommand expectedCommand() {
+        return new WaitlistOrderCommand(USER_ID, ALLOCATION_ID, PRODUCT_ID, 2,
+                NOW.plusHours(1).minusHours(3), NOW.plusHours(1), NOW);
+    }
+
     private static AllocationDetail reserved() {
         return allocation(USER_ID, AllocationStatus.RESERVED, NOW.plusHours(1));
     }
@@ -130,7 +139,7 @@ class AllocationResolveServiceTest {
         void confirmInOrder() {
             givenFound(reserved());
             givenLocked(reserved());
-            given(waitlistOrderCreator.createWaitlistOrder(USER_ID, ALLOCATION_ID, PRODUCT_ID, 2)).willReturn(ORDER_ID);
+            given(waitlistOrderCreator.createWaitlistOrder(expectedCommand())).willReturn(ORDER_ID);
             given(allocationMapper.resolve(ALLOCATION_ID, AllocationStatus.CONFIRMED, NOW)).willReturn(1);
 
             var response = allocationService.confirm(USER_ID, ALLOCATION_ID);
@@ -138,7 +147,7 @@ class AllocationResolveServiceTest {
             InOrder order = inOrder(inventoryService, allocationMapper, waitlistOrderCreator, waitlistService);
             order.verify(inventoryService).lockByProductId(PRODUCT_ID);
             order.verify(allocationMapper).findDetailByIdForUpdate(ALLOCATION_ID);
-            order.verify(waitlistOrderCreator).createWaitlistOrder(USER_ID, ALLOCATION_ID, PRODUCT_ID, 2);
+            order.verify(waitlistOrderCreator).createWaitlistOrder(expectedCommand());
             order.verify(allocationMapper).resolve(ALLOCATION_ID, AllocationStatus.CONFIRMED, NOW);
             order.verify(waitlistService).completeIfFulfilled(WAITLIST_ID);
             assertThat(response.orderId()).isEqualTo(ORDER_ID);
@@ -201,7 +210,7 @@ class AllocationResolveServiceTest {
         void orderCreationFails() {
             givenFound(reserved());
             givenLocked(reserved());
-            given(waitlistOrderCreator.createWaitlistOrder(USER_ID, ALLOCATION_ID, PRODUCT_ID, 2))
+            given(waitlistOrderCreator.createWaitlistOrder(expectedCommand()))
                     .willThrow(new BusinessException(AllocationErrorCode.ALLOCATION_CONFIRM_NOT_AVAILABLE));
 
             assertErrorCode(() -> allocationService.confirm(USER_ID, ALLOCATION_ID),
@@ -215,7 +224,7 @@ class AllocationResolveServiceTest {
         void resolveMissIsIntegrityError() {
             givenFound(reserved());
             givenLocked(reserved());
-            given(waitlistOrderCreator.createWaitlistOrder(USER_ID, ALLOCATION_ID, PRODUCT_ID, 2)).willReturn(ORDER_ID);
+            given(waitlistOrderCreator.createWaitlistOrder(expectedCommand())).willReturn(ORDER_ID);
             given(allocationMapper.resolve(ALLOCATION_ID, AllocationStatus.CONFIRMED, NOW)).willReturn(0);
 
             assertThatThrownBy(() -> allocationService.confirm(USER_ID, ALLOCATION_ID))

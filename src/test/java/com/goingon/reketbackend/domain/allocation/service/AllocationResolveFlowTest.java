@@ -2,6 +2,7 @@ package com.goingon.reketbackend.domain.allocation.service;
 
 import com.goingon.reketbackend.TestcontainersConfiguration;
 import com.goingon.reketbackend.domain.allocation.exception.AllocationErrorCode;
+import com.goingon.reketbackend.domain.allocation.service.WaitlistOrderCreator.WaitlistOrderCommand;
 import com.goingon.reketbackend.domain.allocation.scheduler.AllocationExpiryScheduler;
 import com.goingon.reketbackend.domain.inventory.event.StockReturnedEvent;
 import com.goingon.reketbackend.domain.user.entity.User;
@@ -12,6 +13,7 @@ import com.goingon.reketbackend.global.exception.BusinessException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -27,6 +29,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 
@@ -142,11 +145,21 @@ class AllocationResolveFlowTest {
         returnStock(2);
         allocationService.allocate(productId);
         Long allocationId = allocationIdOf(waitA);
-        given(waitlistOrderCreator.createWaitlistOrder(buyerA, allocationId, productId, 2)).willReturn(777L);
+        given(waitlistOrderCreator.createWaitlistOrder(any())).willReturn(777L);
 
         var response = allocationService.confirm(buyerA, allocationId);
 
-        verify(waitlistOrderCreator).createWaitlistOrder(buyerA, allocationId, productId, 2);
+        // 주문 쪽에 배정 시각·만료 시각과, 배정 resolved_at과 같은 확정 시각을 넘긴다 (orders NOT NULL 컬럼용)
+        ArgumentCaptor<WaitlistOrderCommand> captor = ArgumentCaptor.forClass(WaitlistOrderCommand.class);
+        verify(waitlistOrderCreator).createWaitlistOrder(captor.capture());
+        WaitlistOrderCommand command = captor.getValue();
+        assertThat(command.userId()).isEqualTo(buyerA);
+        assertThat(command.allocationId()).isEqualTo(allocationId);
+        assertThat(command.productId()).isEqualTo(productId);
+        assertThat(command.quantity()).isEqualTo(2);
+        assertThat(command.allocatedAt()).isEqualTo(timestamp("allocated_at", allocationId));
+        assertThat(command.expiresAt()).isEqualTo(timestamp("expires_at", allocationId));
+        assertThat(command.confirmedAt()).isEqualTo(timestamp("resolved_at", allocationId));
         assertThat(response.orderId()).isEqualTo(777L);
         assertThat(response.allocation().status().name()).isEqualTo("CONFIRMED");
         assertThat(waitlistStatus(waitA)).isEqualTo("COMPLETED");
@@ -232,6 +245,11 @@ class AllocationResolveFlowTest {
     private Long allocationIdOf(Long waitlistId) {
         return jdbcTemplate.queryForObject(
                 "SELECT allocation_id FROM stock_allocations WHERE waitlist_id = ?", Long.class, waitlistId);
+    }
+
+    private LocalDateTime timestamp(String column, Long allocationId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT " + column + " FROM stock_allocations WHERE allocation_id = ?", LocalDateTime.class, allocationId);
     }
 
     private String allocationStatus(Long allocationId) {
