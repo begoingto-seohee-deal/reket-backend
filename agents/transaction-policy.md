@@ -109,7 +109,18 @@
 | 처리 | 순서 |
 |---|---|
 | 확정 | `WaitlistOrderCreator.createWaitlistOrder`(A: orders·order_items, 재고 hold → confirmed, 한도 held → confirmed) → 배정 CONFIRMED → 대기 미배정 0이고 RESERVED 배정이 없으면 COMPLETED |
-| 거절·만료 | `inventoryService.returnAllocationToPending`(A, hold → pending, `ALLOC_RETURN:{allocationId}`) → `quotaService.releaseHeld`(A) → 배정 REJECTED/EXPIRED → `StockReturnedEvent` 발행(커밋 후 다음 대기자 재배정) |
+| 거절·만료 | 같은 사용자·상품의 다른 RESERVED 배정 `FOR UPDATE` 확인(있으면 정합성 오류, POL-ALC-016) → `inventoryService.returnAllocationToPending`(A, hold → pending, `ALLOC_RETURN:{allocationId}`) → `quotaService.releaseHeld`(A) → 배정 REJECTED/EXPIRED → 같은 사용자·상품의 진행 중 대기 `FOR UPDATE` → `quotaService.releaseWaiting` → 대기 CANCELLED(POL-ALC-015) → `StockReturnedEvent` 발행(커밋 후 다음 대기자 재배정) |
 
 - 만료는 스케줄러(1분)가 `RESERVED AND expires_at <= now`(now는 Clock)로 찾아 배정마다 독립 트랜잭션으로 처리한다. 확정과 만료가 동시에 와도 재고 잠금 후 재확인으로 하나만 성공한다.
 - 주문 기능(A) 연동 전에는 `UnavailableWaitlistOrderCreator`가 확정을 501로 거절한다. A가 `WaitlistOrderCreator`를 구현하면 이 클래스를 삭제한다.
+
+## 재배정 마감 처리 (5.5, #41)
+
+`AllocationService.close(productId)`. 마감 스케줄러(1분)가 "마감 시각이 지났는데 미배정 대기가 남은 상품"을 찾아 호출하고, 보류 재고만 남은 상품은 `allocate`가 마감을 확인해 같은 처리를 한다.
+
+1. `inventoryService.lockByProductId` → 재배정 마감 확인(`getEventIdForShare` → `getEventDetail`). 마감 전이면 종료
+2. 미배정 수량이 남은 진행 중 대기 `FOR UPDATE`(순번) → 대기마다 `quotaService.releaseWaiting` → CLOSED (POL-END-008)
+3. 보류 재고 전부 `releasePendingStock` (POL-END-009)
+
+- RESERVED 배정과 미배정 0인 대기(배정 처리 중)는 건드리지 않는다. 그 배정은 각자 만료 시각까지 확정할 수 있고(POL-END-007), 이후 거절·만료로 돌아온 재고는 `allocate`에서 다시 마감 처리되어 판매 가능 재고가 된다.
+- 처리 후에는 조회 조건에서 빠지므로 다시 실행해도 결과가 같다. (조건 기반 멱등)
