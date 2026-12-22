@@ -49,6 +49,24 @@ public interface InventoryMapper {
     );
 
     // 배정 보류 재고 → 판매 가능 재고
+    // 판매 가능 → 임시 확보 (선착순 주문)
+    int moveAvailableToHold(
+        @Param("productId") Long productId,
+        @Param("quantity") int quantity
+    );
+
+    // 임시 확보 → 구매 확정
+    int moveHoldToConfirmed(
+        @Param("productId") Long productId,
+        @Param("quantity") int quantity
+    );
+
+    // 구매 확정 → 배정 보류 (확정 주문 취소)
+    int moveConfirmedToPending(
+        @Param("productId") Long productId,
+        @Param("quantity") int quantity
+    );
+
     int movePendingToAvailable(
         @Param("productId") Long productId,
         @Param("quantity") int quantity

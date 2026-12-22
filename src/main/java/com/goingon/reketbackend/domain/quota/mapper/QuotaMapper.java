@@ -21,6 +21,33 @@ public interface  QuotaMapper {
         @Param("userId") Long userId
     );
 
+    // 잠금 읽기로 최신 잔여 수량 조회 (한도 행만 배타 잠금)
+    Optional<Integer> findRemainingQuantityForUpdate(
+        @Param("productId") Long productId,
+        @Param("userId") Long userId
+    );
+
+    // 구매 한도 검증 및 임시 확보 수량 증가
+    int addHeld(
+        @Param("productId") Long productId,
+        @Param("userId") Long userId,
+        @Param("quantity") int quantity
+    );
+
+    // 임시 확보 → 구매 확정
+    int moveHeldToConfirmed(
+        @Param("productId") Long productId,
+        @Param("userId") Long userId,
+        @Param("quantity") int quantity
+    );
+
+    // 구매 확정 수량 차감
+    int releaseConfirmed(
+        @Param("productId") Long productId,
+        @Param("userId") Long userId,
+        @Param("quantity") int quantity
+    );
+
     // 삭제되지 않은 상품 존재 여부 확인
     Optional<Long> findActiveProductId(
         @Param("productId") Long productId

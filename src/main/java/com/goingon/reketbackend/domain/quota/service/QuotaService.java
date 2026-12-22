@@ -21,6 +21,22 @@ public interface QuotaService {
      * 호출 이후 동일 트랜잭션에서 실행한다.
      */
     void lockOrCreate(Long productId, Long userId);
+    /**
+     * 한도 행을 생성·배타 잠금하고 잠금 읽기로 최신 잔여 수량을 반환한다(0 미만이면 0).
+     * 같은 트랜잭션의 일반 SELECT는 첫 스냅샷을 보므로, 주문처럼 앞서 다른 조회를 한 경우 이 메서드로 읽는다.
+     * inventoryService 재고 잠금 이후 같은 트랜잭션에서 호출한다.
+     */
+    int lockAndGetRemaining(Long productId, Long userId);
+
+    // 구매 한도 검증 및 임시 확보 수량 증가 (선착순 주문)
+    void addHeld(Long productId, Long userId, int quantity);
+
+    // 임시 확보 수량 → 구매 확정 수량
+    void moveHeldToConfirmed(Long productId, Long userId, int quantity);
+
+    // 확정 주문 취소 시 구매 확정 수량 차감
+    void releaseConfirmed(Long productId, Long userId, int quantity);
+
     // 대기 신청 수량 증가
     void addWaiting(Long productId, Long userId, int quantity);
 
