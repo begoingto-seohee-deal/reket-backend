@@ -1,0 +1,4 @@
+# 테스트 전용 추가 설정. main의 application.yml 위에 덮어쓴다. (Spring Boot: classpath:/config/가 classpath:/보다 우선)
+reket:
+  scheduling:
+    enabled: false   # 스케줄러가 백그라운드에서 다른 테스트 데이터를 바꾸지 않게 끈다. 스케줄러 테스트는 메서드를 직접 호출한다.
