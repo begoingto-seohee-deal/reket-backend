@@ -13,6 +13,7 @@ import com.goingon.reketbackend.global.security.jwt.AccessTokenBlacklist;
 import com.goingon.reketbackend.global.security.jwt.JwtProperties;
 import com.goingon.reketbackend.global.security.jwt.JwtProvider;
 import com.jayway.jsonpath.JsonPath;
+import com.jayway.jsonpath.PathNotFoundException;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -45,12 +46,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * <p>
  * 모든 API를 표로 나열하고 같은 기준으로 검증한다.
  * <ul>
- *     <li>공개 API: 토큰 없이 200</li>
+ *     <li>공개 API: 토큰 없이 200. 만료·위조 토큰을 붙여 보내도 비로그인으로 처리해 200</li>
+ *     <li>인증 API(/auth/**): 토큰 없이 인증 필터에 막히지 않는다 (업무상 401 INVALID_CREDENTIALS 등은 허용)</li>
  *     <li>보호 API: 토큰 없음·위조·만료·로그아웃(블랙리스트) 토큰이면 401 UNAUTHORIZED</li>
  *     <li>판매자 권한(상점 주인, 12/14 합의): 남의 상점·이벤트·상품 변경은 403, 주인은 통과</li>
  *     <li>구매자 권한(본인 소유): 남의 대기·배정·주문 조회·변경은 403, 본인은 통과</li>
  * </ul>
- * "통과"는 인증·인가를 넘었다는 뜻이라 401·403이 아니면 된다. (업무 규칙에 따른 409·501 등은 허용)
+ * "통과"는 인증·인가를 넘어 업무 로직까지 갔다는 뜻이다. 401·403은 물론, 자기 리소스에 404나 500이 나도 실패로 본다.
+ * (업무 규칙에 따른 400·409 등은 허용) 같은 리소스를 이어서 쓰므로 삭제 API는 목록 맨 뒤에 둔다.
  * 실패한 행을 한 번에 모두 보도록 SoftAssertions로 모은다. 각 테스트는 @Transactional로 끝나면 롤백된다.
  */
 @SpringBootTest
@@ -169,17 +172,30 @@ class AuthorizationMatrixTest {
         );
     }
 
+    /** 인증 API. 공개 경로라 토큰 없이 호출한다. 업무상 401(로그인 실패, 잘못된 Refresh 토큰)을 돌려줄 수 있다. */
+    private List<Endpoint> authEndpoints() {
+        return List.of(
+                Endpoint.of(HttpMethod.POST, "/api/v1/auth/signup", """
+                        {"email":"authz-signup@reket.com","password":"Passw0rd!","name":"가입","phoneNumber":"010-1234-5678"}"""),
+                Endpoint.of(HttpMethod.POST, "/api/v1/auth/login",
+                        "{\"email\":\"authz-nobody@reket.com\",\"password\":\"Passw0rd!\"}"),
+                Endpoint.of(HttpMethod.POST, "/api/v1/auth/reissue", "{\"refreshToken\":\"not-a-refresh-token\"}"),
+                Endpoint.of(HttpMethod.POST, "/api/v1/auth/logout", "{\"refreshToken\":\"not-a-refresh-token\"}")
+        );
+    }
+
     /** 판매자(상점 주인)만 할 수 있는 API */
     private List<Endpoint> sellerOwnedEndpoints() {
         return List.of(
                 Endpoint.of(HttpMethod.PATCH, "/api/v1/stores/" + storeId, storeBody()),
-                Endpoint.of(HttpMethod.DELETE, "/api/v1/stores/" + storeId),
                 Endpoint.of(HttpMethod.POST, "/api/v1/events", eventBody()),
                 Endpoint.of(HttpMethod.PATCH, "/api/v1/events/" + eventId, "{\"title\":\"권한 수정\"}"),
-                Endpoint.of(HttpMethod.DELETE, "/api/v1/events/" + eventId),
                 Endpoint.of(HttpMethod.POST, "/api/v1/events/" + eventId + "/products", productBody()),
                 Endpoint.of(HttpMethod.PATCH, "/api/v1/products/" + productId, "{\"name\":\"권한 수정\"}"),
-                Endpoint.of(HttpMethod.DELETE, "/api/v1/products/" + productId)
+                // 삭제는 맨 뒤에, 하위 리소스부터 (앞에서 지우면 뒤 API가 권한 검사 전에 404가 난다)
+                Endpoint.of(HttpMethod.DELETE, "/api/v1/products/" + productId),
+                Endpoint.of(HttpMethod.DELETE, "/api/v1/events/" + eventId),
+                Endpoint.of(HttpMethod.DELETE, "/api/v1/stores/" + storeId)
         );
     }
 
@@ -237,6 +253,31 @@ class AuthorizationMatrixTest {
     }
 
     @Test
+    @DisplayName("공개 API에 만료·위조 토큰을 붙여 보내도 비로그인으로 처리해 200 (오래된 토큰을 붙인 프론트 요청)")
+    void publicEndpointsIgnoreInvalidTokens() throws Exception {
+        SoftAssertions softly = new SoftAssertions();
+        for (Endpoint endpoint : publicEndpoints()) {
+            softly.assertThat(perform(endpoint, "Bearer " + expiredToken(buyer)).getStatus())
+                    .as(endpoint + " [만료 토큰]").isEqualTo(200);
+            softly.assertThat(perform(endpoint, "Bearer not-a-jwt").getStatus())
+                    .as(endpoint + " [위조 토큰]").isEqualTo(200);
+        }
+        softly.assertAll();
+    }
+
+    @Test
+    @DisplayName("인증 API는 토큰 없이 호출해도 인증 필터에 막히지 않는다 (UNAUTHORIZED가 아니다)")
+    void authEndpointsAreOpen() throws Exception {
+        SoftAssertions softly = new SoftAssertions();
+        for (Endpoint endpoint : authEndpoints()) {
+            MockHttpServletResponse response = perform(endpoint, null);
+            softly.assertThat(response.getStatus()).as(endpoint.toString()).isNotIn(403, 404, 500);
+            softly.assertThat(code(response)).as(endpoint + " code").isNotEqualTo("UNAUTHORIZED");
+        }
+        softly.assertAll();
+    }
+
+    @Test
     @DisplayName("보호 API는 토큰 없음·위조·만료·로그아웃 토큰이면 모두 401 UNAUTHORIZED")
     void protectedEndpointsRejectInvalidTokens() throws Exception {
         List<String[]> tokens = List.of(
@@ -283,7 +324,7 @@ class AuthorizationMatrixTest {
         }
         String owner = bearer(sellerA);
         for (Endpoint endpoint : sellerOwnedEndpoints()) {
-            softly.assertThat(perform(endpoint, owner).getStatus()).as(endpoint + " [주인]").isNotIn(401, 403, 500);
+            softly.assertThat(perform(endpoint, owner).getStatus()).as(endpoint + " [주인]").isNotIn(401, 403, 404, 500);
         }
         softly.assertAll();
     }
@@ -300,7 +341,7 @@ class AuthorizationMatrixTest {
         }
         String owner = bearer(buyer);
         for (Endpoint endpoint : buyerOwnedEndpoints()) {
-            softly.assertThat(perform(endpoint, owner).getStatus()).as(endpoint + " [본인]").isNotIn(401, 403, 500);
+            softly.assertThat(perform(endpoint, owner).getStatus()).as(endpoint + " [본인]").isNotIn(401, 403, 404, 500);
         }
         softly.assertAll();
     }
@@ -311,7 +352,7 @@ class AuthorizationMatrixTest {
         SoftAssertions softly = new SoftAssertions();
         String token = bearer(otherBuyer);
         for (Endpoint endpoint : authenticatedEndpoints()) {
-            softly.assertThat(perform(endpoint, token).getStatus()).as(endpoint.toString()).isNotIn(401, 403, 500);
+            softly.assertThat(perform(endpoint, token).getStatus()).as(endpoint.toString()).isNotIn(401, 403, 404, 500);
         }
         softly.assertAll();
     }
@@ -334,7 +375,14 @@ class AuthorizationMatrixTest {
 
     private static String code(MockHttpServletResponse response) throws Exception {
         String body = response.getContentAsString();
-        return body.isEmpty() ? null : JsonPath.read(body, "$.code");
+        if (body.isEmpty()) {
+            return null;
+        }
+        try {
+            return JsonPath.read(body, "$.code");
+        } catch (PathNotFoundException e) {
+            return null;   // 성공 응답에는 code가 없을 수 있다
+        }
     }
 
     private String bearer(Long userId) {
