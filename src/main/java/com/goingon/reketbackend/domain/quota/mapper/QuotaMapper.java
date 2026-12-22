@@ -1,8 +1,10 @@
 package com.goingon.reketbackend.domain.quota.mapper;
 
+import com.goingon.reketbackend.domain.quota.dto.response.ProductQuotaResponse;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.util.List;
 import java.util.Optional;
 
 @Mapper
@@ -10,6 +12,12 @@ public interface  QuotaMapper {
 
     Optional<Integer> findRemainingQuantity(
         @Param("productId") Long productId,
+        @Param("userId") Long userId
+    );
+
+    // 이벤트의 삭제되지 않은 상품별 사용자 한도 현황
+    List<ProductQuotaResponse> findQuotasByEventId(
+        @Param("eventId") Long eventId,
         @Param("userId") Long userId
     );
 
