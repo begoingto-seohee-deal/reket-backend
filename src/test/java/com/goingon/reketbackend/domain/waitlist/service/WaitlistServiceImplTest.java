@@ -1,7 +1,11 @@
 package com.goingon.reketbackend.domain.waitlist.service;
 
+import com.goingon.reketbackend.domain.event.dto.response.EventDetailResponse;
+import com.goingon.reketbackend.domain.event.service.EventService;
 import com.goingon.reketbackend.domain.inventory.service.InventoryService;
 import com.goingon.reketbackend.domain.inventory.service.InventoryService.StockSnapshot;
+import com.goingon.reketbackend.domain.product.exception.ProductErrorCode;
+import com.goingon.reketbackend.domain.product.service.ProductService;
 import com.goingon.reketbackend.domain.quota.exception.QuotaErrorCode;
 import com.goingon.reketbackend.domain.quota.service.QuotaService;
 import com.goingon.reketbackend.domain.waitlist.dto.request.WaitlistApplyRequest;
@@ -11,9 +15,11 @@ import com.goingon.reketbackend.domain.waitlist.entity.Waitlist;
 import com.goingon.reketbackend.domain.waitlist.entity.WaitlistStatus;
 import com.goingon.reketbackend.domain.waitlist.exception.WaitlistErrorCode;
 import com.goingon.reketbackend.domain.waitlist.mapper.WaitlistMapper;
+import com.goingon.reketbackend.global.config.TimeConfig;
 import com.goingon.reketbackend.global.exception.BusinessException;
 import com.goingon.reketbackend.global.exception.ErrorCode;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -21,10 +27,13 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -35,6 +44,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -57,6 +67,19 @@ class WaitlistServiceImplTest {
     @Mock
     private QuotaService quotaService;
 
+    @Mock
+    private ProductService productService;
+
+    @Mock
+    private EventService eventService;
+
+    /** 2026-12-22 10:00 KST 고정 */
+    private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 22, 10, 0);
+    private static final Long EVENT_ID = 50L;
+
+    @Spy
+    private Clock clock = Clock.fixed(NOW.atZone(TimeConfig.ZONE_ID).toInstant(), TimeConfig.ZONE_ID);
+
     @InjectMocks
     private WaitlistServiceImpl waitlistService;
 
@@ -66,6 +89,16 @@ class WaitlistServiceImplTest {
         ReflectionTestUtils.setField(waitlist, "remainingQuantity", remaining);
         ReflectionTestUtils.setField(waitlist, "status", status);
         return waitlist;
+    }
+
+    private static EventDetailResponse event(LocalDateTime startAt, LocalDateTime endAt) {
+        return EventDetailResponse.builder()
+                .eventId(EVENT_ID)
+                .startAt(startAt)
+                .endAt(endAt)
+                .allocationEndAt(endAt.plusDays(5))
+                .cancelDeadlineAt(endAt)
+                .build();
     }
 
     private static void assertErrorCode(ThrowingCallable call, ErrorCode expected) {
@@ -81,8 +114,92 @@ class WaitlistServiceImplTest {
 
         private final WaitlistApplyRequest request = new WaitlistApplyRequest(PRODUCT_ID, 3);
 
+        /** 기본: 판매 중인 이벤트. 멱등 재요청처럼 기간 검증 전에 끝나는 테스트도 있어 lenient */
+        @BeforeEach
+        void onSale() {
+            lenient().when(productService.getEventIdForShare(PRODUCT_ID)).thenReturn(EVENT_ID);
+            lenient().when(eventService.getEventDetail(EVENT_ID)).thenReturn(event(NOW.minusDays(1), NOW.plusDays(9)));
+        }
+
+        private void givenStockShortAndNoReplay() {
+            given(inventoryService.lockByProductId(PRODUCT_ID)).willReturn(new StockSnapshot(0, 0));
+            given(waitlistMapper.findByUserIdAndIdempotencyKey(USER_ID, KEY)).willReturn(Optional.empty());
+        }
+
+        private void assertNothingChanged() {
+            verifyNoInteractions(quotaService);
+            verify(inventoryService, never()).issueWaitlistSequence(anyLong());
+            verify(waitlistMapper, never()).insert(any());
+        }
+
         @Test
-        @DisplayName("재고 잠금 → 멱등 확인 → 한도 잠금 → 대기 수량 증가 → 순번 발급 → 저장 순서로 처리한다")
+        @DisplayName("판매 시작 전이면 SALE_NOT_STARTED이고 한도·순번을 건드리지 않는다")
+        void saleNotStarted() {
+            givenStockShortAndNoReplay();
+            given(eventService.getEventDetail(EVENT_ID)).willReturn(event(NOW.plusSeconds(1), NOW.plusDays(9)));
+
+            assertErrorCode(() -> waitlistService.apply(USER_ID, request, KEY), WaitlistErrorCode.SALE_NOT_STARTED);
+            assertNothingChanged();
+        }
+
+        @Test
+        @DisplayName("판매 시작 시각 정각부터 신청할 수 있다")
+        void saleStartsAtStartAt() {
+            givenStockShortAndNoReplay();
+            given(eventService.getEventDetail(EVENT_ID)).willReturn(event(NOW, NOW.plusDays(9)));
+            given(inventoryService.issueWaitlistSequence(PRODUCT_ID)).willReturn(1L);
+            given(waitlistMapper.findById(any())).willReturn(Optional.of(waitlist(USER_ID, 3, 3, WaitlistStatus.ACTIVE)));
+
+            assertThat(waitlistService.apply(USER_ID, request, KEY).created()).isTrue();
+        }
+
+        @Test
+        @DisplayName("판매 종료 시각 정각부터는 SALE_ENDED이고 한도·순번을 건드리지 않는다 (POL-END-002)")
+        void saleEndedAtEndAt() {
+            givenStockShortAndNoReplay();
+            given(eventService.getEventDetail(EVENT_ID)).willReturn(event(NOW.minusDays(9), NOW));
+
+            assertErrorCode(() -> waitlistService.apply(USER_ID, request, KEY), WaitlistErrorCode.SALE_ENDED);
+            assertNothingChanged();
+        }
+
+        @Test
+        @DisplayName("판매 종료 직전에는 신청할 수 있다")
+        void saleOpenJustBeforeEnd() {
+            givenStockShortAndNoReplay();
+            given(eventService.getEventDetail(EVENT_ID)).willReturn(event(NOW.minusDays(9), NOW.plusNanos(1_000)));
+            given(inventoryService.issueWaitlistSequence(PRODUCT_ID)).willReturn(1L);
+            given(waitlistMapper.findById(any())).willReturn(Optional.of(waitlist(USER_ID, 3, 3, WaitlistStatus.ACTIVE)));
+
+            assertThat(waitlistService.apply(USER_ID, request, KEY).created()).isTrue();
+        }
+
+        @Test
+        @DisplayName("판매가 끝난 뒤에도 같은 키 재요청은 기존 대기를 그대로 재응답한다 (기간 검증 전에 멱등 확인)")
+        void replayAfterSaleEnded() {
+            given(inventoryService.lockByProductId(PRODUCT_ID)).willReturn(new StockSnapshot(0, 0));
+            given(waitlistMapper.findByUserIdAndIdempotencyKey(USER_ID, KEY))
+                    .willReturn(Optional.of(waitlist(USER_ID, 3, 3, WaitlistStatus.ACTIVE)));
+
+            WaitlistApplyResult result = waitlistService.apply(USER_ID, request, KEY);
+
+            assertThat(result.created()).isFalse();
+            verifyNoInteractions(productService, eventService, quotaService);
+        }
+
+        @Test
+        @DisplayName("삭제된 상품이면 상품 공유 잠금 조회의 PRODUCT_NOT_FOUND를 그대로 던진다")
+        void deletedProduct() {
+            givenStockShortAndNoReplay();
+            given(productService.getEventIdForShare(PRODUCT_ID))
+                    .willThrow(new BusinessException(ProductErrorCode.PRODUCT_NOT_FOUND));
+
+            assertErrorCode(() -> waitlistService.apply(USER_ID, request, KEY), ProductErrorCode.PRODUCT_NOT_FOUND);
+            assertNothingChanged();
+        }
+
+        @Test
+        @DisplayName("재고 잠금 → 멱등 확인 → 상품 공유 잠금·판매 기간 검증 → 한도 잠금 → 대기 수량 증가 → 순번 발급 → 저장 순서로 처리한다")
         void applyInAgreedOrder() {
             given(inventoryService.lockByProductId(PRODUCT_ID)).willReturn(new StockSnapshot(0, 0));
             given(waitlistMapper.findByUserIdAndIdempotencyKey(USER_ID, KEY)).willReturn(Optional.empty());
@@ -96,9 +213,10 @@ class WaitlistServiceImplTest {
 
             WaitlistApplyResult result = waitlistService.apply(USER_ID, request, KEY);
 
-            InOrder order = inOrder(inventoryService, waitlistMapper, quotaService);
+            InOrder order = inOrder(inventoryService, waitlistMapper, productService, quotaService);
             order.verify(inventoryService).lockByProductId(PRODUCT_ID);
             order.verify(waitlistMapper).findByUserIdAndIdempotencyKey(USER_ID, KEY);
+            order.verify(productService).getEventIdForShare(PRODUCT_ID);
             order.verify(quotaService).lockOrCreate(PRODUCT_ID, USER_ID);
             order.verify(quotaService).addWaiting(PRODUCT_ID, USER_ID, 3);
             order.verify(inventoryService).issueWaitlistSequence(PRODUCT_ID);

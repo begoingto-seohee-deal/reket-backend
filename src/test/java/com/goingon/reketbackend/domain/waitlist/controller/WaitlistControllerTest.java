@@ -28,6 +28,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -74,6 +76,9 @@ class WaitlistControllerTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private Clock clock;
+
     @MockitoBean
     private InventoryService inventoryService;
 
@@ -116,10 +121,12 @@ class WaitlistControllerTest {
                 INSERT INTO stores (user_id, category_id, name, phone_number, business_registration_number)
                 VALUES (?, ?, '모찌 상점', '02-123-4567', '123-45-67890')""", sellerId, categoryId);
         Long storeId = lastInsertId();
+        // 판매 중인 이벤트. 날짜를 고정하면 실행 날짜에 따라 판매 기간 검증에 걸리므로 현재 시각 기준으로 만든다
+        LocalDateTime now = LocalDateTime.now(clock);
         jdbcTemplate.update("""
                 INSERT INTO sale_events (store_id, title, start_at, end_at, cancel_deadline_at, allocation_end_at)
-                VALUES (?, '모찌 이벤트', '2026-12-01 10:00', '2026-12-31 10:00', '2026-12-31 10:00', '2027-01-05 10:00')""",
-                storeId);
+                VALUES (?, '모찌 이벤트', ?, ?, ?, ?)""",
+                storeId, now.minusDays(1), now.plusDays(9), now.plusDays(9), now.plusDays(14));
         Long eventId = lastInsertId();
         jdbcTemplate.update("""
                 INSERT INTO products (event_id, name, price, purchase_limit)
