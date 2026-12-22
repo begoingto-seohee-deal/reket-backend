@@ -30,7 +30,11 @@ import java.util.UUID;
  * <p>
  * 중복 배정 방어 (allocation-duplicate-defense):
  * 1차 - 재고 잠금 후 보류 수량·대기 상태를 최신으로 읽고 계산한다. 같은 상품의 다른 실행은 재고 잠금에서 기다린다.
- * 2차 - 재고 이력 movement_key(ALLOC_HOLD:{allocationId}) UNIQUE. 위반 시 예외로 전체 롤백한다.
+ * 2차 - 조건부 UPDATE와 영향 행 수 검증. 하나라도 0건이면 예외로 전체 롤백한다.
+ *       재고 pending_stock >= 수량(holdPendingStock), 한도 waiting_quantity >= 수량(moveWaitingToHeld),
+ *       대기 미배정 수량 = 읽은 값(reduceForAllocation).
+ * 참고 - ALLOC_HOLD:{allocationId} movement_key UNIQUE는 같은 배정을 두 번 hold하는 버그만 막는다.
+ *       allocationId는 배정마다 새로 생기므로 중복 실행(같은 재고를 두 번 배정)을 막는 장치는 아니다. (PR #37 리뷰)
  */
 @Slf4j
 @Service
@@ -108,7 +112,7 @@ public class AllocationServiceImpl implements AllocationService {
         quotaService.moveWaitingToHeld(productId, candidate.userId(), quantity);
         // 미배정 수량 감소, 순번 유지 (POL-ALC-004, 005)
         waitlistService.reduceForAllocation(candidate.waitlistId(), candidate.remainingQuantity(), quantity);
-        // 배정 생성 후 그 ID로 pending → hold 이동 (movement_key ALLOC_HOLD:{allocationId})
+        // 배정 생성 후 그 ID로 pending → hold 이동 (movement_key ALLOC_HOLD:{allocationId}, 이력 식별용)
         StockAllocation allocation = StockAllocation.reserve(candidate.waitlistId(), quantity, now);
         allocationMapper.insert(allocation);
         inventoryService.holdPendingStock(productId, allocation.getAllocationId(), quantity);
