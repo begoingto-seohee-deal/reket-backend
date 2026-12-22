@@ -74,11 +74,25 @@
         AND idempotency_key = #{idempotencyKey}
     </select>
 
-    <!-- idx_waitlists_user_created (user_id, created_at, waitlist_id) -->
+    <!--
+        idx_waitlists_user_created (user_id, created_at, waitlist_id)로 정렬된 순서에서 LIMIT만큼만 읽고,
+        반환하는 행마다 현재 순번을 상관 서브쿼리로 계산한다. 서브쿼리 조건은 countAhead와 같아야 한다(상세 조회와 같은 값).
+        서브쿼리는 idx_waitlists_queue (product_id, status, queue_sequence) 범위를 탄다.
+    -->
     <select id="findAllByUserId"
-            resultType="Waitlist">
-        SELECT <include refid="waitlistColumns"/>
-        FROM waitlists
+            resultType="RankedWaitlist">
+        SELECT <include refid="waitlistColumns"/>,
+            CASE
+                WHEN w.status = 'ACTIVE' AND w.remaining_quantity &gt; 0 THEN (
+                    SELECT COUNT(*)
+                    FROM waitlists ahead
+                    WHERE ahead.product_id = w.product_id
+                    AND ahead.status = 'ACTIVE'
+                    AND ahead.queue_sequence &lt; w.queue_sequence
+                    AND ahead.remaining_quantity &gt; 0
+                ) + 1
+            END AS current_rank
+        FROM waitlists w
         <include refid="userCondition"/>
         ORDER BY created_at DESC, waitlist_id DESC
         LIMIT #{size} OFFSET #{offset}
@@ -91,7 +105,7 @@
         <include refid="userCondition"/>
     </select>
 
-    <!-- idx_waitlists_queue (product_id, status, queue_sequence) -->
+    <!-- idx_waitlists_queue (product_id, status, queue_sequence). 조건을 바꾸면 findAllByUserId의 순번 서브쿼리도 같이 바꾼다 -->
     <select id="countAhead"
             resultType="long">
         SELECT COUNT(*)

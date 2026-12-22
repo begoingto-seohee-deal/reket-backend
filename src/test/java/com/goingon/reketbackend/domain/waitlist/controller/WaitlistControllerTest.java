@@ -30,6 +30,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -321,6 +324,71 @@ class WaitlistControllerTest {
         mockMvc.perform(get(WAITLISTS_URL + "/" + mine).header(HttpHeaders.AUTHORIZATION, bearer))
                 .andExpect(jsonPath("$.data.queueSequence").value(3))
                 .andExpect(jsonPath("$.data.currentRank").value(2));
+    }
+
+    @Test
+    @DisplayName("내 대기 목록도 항목마다 현재 순번을 주고, 앞 사람이 취소하면 당겨진다. 목록 값과 상세 값이 같다")
+    void myWaitlistsCurrentRank() throws Exception {
+        Long first = applyAndGetId(otherBearer, "key-1", 1);
+        applyAndGetId(otherBearer, "key-2", 1);
+        Long mine = applyAndGetId(bearer, "key-3", 1);
+        Long mineLater = applyAndGetId(bearer, "key-4", 1);
+
+        Map<Long, Object> ranks = myWaitlistRanks();
+        assertThat(ranks).containsEntry(mine, 3).containsEntry(mineLater, 4);
+        assertSameAsDetail(ranks);
+
+        waitlistMapper.cancel(first, 1);
+
+        ranks = myWaitlistRanks();
+        assertThat(ranks).containsEntry(mine, 2).containsEntry(mineLater, 3);
+        assertSameAsDetail(ranks);
+    }
+
+    @Test
+    @DisplayName("내 대기 목록에서 완료·취소·마감·미배정 0인 대기는 순번이 null이고, 그런 대기는 앞 순번으로 세지 않는다")
+    void myWaitlistsCurrentRankNullWhenNotWaiting() throws Exception {
+        Long completed = applyAndGetId(bearer, "key-1", 1);
+        Long cancelled = applyAndGetId(bearer, "key-2", 1);
+        Long closed = applyAndGetId(bearer, "key-3", 1);
+        Long fullyAllocated = applyAndGetId(bearer, "key-4", 1);
+        Long waiting = applyAndGetId(bearer, "key-5", 1);
+        jdbcTemplate.update("UPDATE waitlists SET status = 'COMPLETED', remaining_quantity = 0 WHERE waitlist_id = ?", completed);
+        waitlistMapper.cancel(cancelled, 1);
+        jdbcTemplate.update("UPDATE waitlists SET status = 'CLOSED', remaining_quantity = 0 WHERE waitlist_id = ?", closed);
+        jdbcTemplate.update("UPDATE waitlists SET remaining_quantity = 0 WHERE waitlist_id = ?", fullyAllocated);
+
+        Map<Long, Object> ranks = myWaitlistRanks();
+
+        assertThat(ranks.get(completed)).isNull();
+        assertThat(ranks.get(cancelled)).isNull();
+        assertThat(ranks.get(closed)).isNull();
+        assertThat(ranks.get(fullyAllocated)).isNull();   // ACTIVE지만 미배정 수량 0
+        assertThat(ranks.get(waiting)).isEqualTo(1);       // 앞의 네 건은 기다리는 중이 아니라 세지 않는다
+        assertSameAsDetail(ranks);
+    }
+
+    /** 내 대기 목록 첫 페이지의 waitlistId → currentRank */
+    private Map<Long, Object> myWaitlistRanks() throws Exception {
+        String body = mockMvc.perform(get(MY_WAITLISTS_URL).header(HttpHeaders.AUTHORIZATION, bearer))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        List<Map<String, Object>> content = JsonPath.read(body, "$.data.content");
+        Map<Long, Object> ranks = new HashMap<>();
+        for (Map<String, Object> item : content) {
+            ranks.put(((Number) item.get("waitlistId")).longValue(), item.get("currentRank"));
+        }
+        return ranks;
+    }
+
+    /** 목록의 currentRank가 상세 조회 값과 같은지 */
+    private void assertSameAsDetail(Map<Long, Object> ranks) throws Exception {
+        for (Map.Entry<Long, Object> entry : ranks.entrySet()) {
+            String body = mockMvc.perform(get(WAITLISTS_URL + "/" + entry.getKey()).header(HttpHeaders.AUTHORIZATION, bearer))
+                    .andReturn().getResponse().getContentAsString();
+            Object detailRank = JsonPath.read(body, "$.data.currentRank");
+            assertThat(entry.getValue()).as("waitlist %d", entry.getKey()).isEqualTo(detailRank);
+        }
     }
 
     @Test
