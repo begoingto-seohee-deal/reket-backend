@@ -101,3 +101,15 @@
 
 - 한 번 실행에서 같은 사용자에게는 1건만 배정한다. 같은 사용자의 뒤쪽 대기 몫은 보류한다.
 - 리스너는 배정이 실패해도 예외를 밖으로 던지지 않는다(이미 커밋된 주문 취소가 실패로 응답되지 않게). 실패·이벤트 유실분은 스케줄러가 메운다.
+
+## 배정 확정·거절·만료 순서 (5.5, #39)
+
+공통: 사전 조회(소유자·상태, 명백히 안 되면 잠금 없이 거절) → `inventoryService.lockByProductId` → 배정 행 `FOR UPDATE`로 재확인(RESERVED, `now < expires_at`) → 처리. 배정 상태 변경은 `status = 'RESERVED'` 조건부 UPDATE로 한 번만 성공한다.
+
+| 처리 | 순서 |
+|---|---|
+| 확정 | `WaitlistOrderCreator.createWaitlistOrder`(A: orders·order_items, 재고 hold → confirmed, 한도 held → confirmed) → 배정 CONFIRMED → 대기 미배정 0이고 RESERVED 배정이 없으면 COMPLETED |
+| 거절·만료 | `inventoryService.returnAllocationToPending`(A, hold → pending, `ALLOC_RETURN:{allocationId}`) → `quotaService.releaseHeld`(A) → 배정 REJECTED/EXPIRED → `StockReturnedEvent` 발행(커밋 후 다음 대기자 재배정) |
+
+- 만료는 스케줄러(1분)가 `RESERVED AND expires_at <= now`(now는 Clock)로 찾아 배정마다 독립 트랜잭션으로 처리한다. 확정과 만료가 동시에 와도 재고 잠금 후 재확인으로 하나만 성공한다.
+- 주문 기능(A) 연동 전에는 `UnavailableWaitlistOrderCreator`가 확정을 501로 거절한다. A가 `WaitlistOrderCreator`를 구현하면 이 클래스를 삭제한다.
