@@ -161,8 +161,9 @@ class AllocationResolveFlowTest {
         assertThat(command.quantity()).isEqualTo(2);
         assertThat(command.allocatedAt()).isEqualTo(timestamp("allocated_at", allocationId));
         assertThat(command.expiresAt()).isEqualTo(timestamp("expires_at", allocationId));
-        // confirmedAt은 Java now(나노초)이고 resolved_at은 DATETIME(6)에 마이크로초로 반올림돼 저장되므로 1µs 오차를 허용한다
-        assertThat(command.confirmedAt()).isCloseTo(timestamp("resolved_at", allocationId), within(1, ChronoUnit.MICROS));
+        // confirmedAt은 Java now(나노초)이고 DB resolved_at은 DATETIME(6)으로 마이크로초 반올림되어 저장되므로 마이크로초 단위로 비교한다 (#52)
+        assertThat(command.confirmedAt())
+                .isCloseTo(timestamp("resolved_at", allocationId), within(1, ChronoUnit.MICROS));
         assertThat(response.orderId()).isEqualTo(777L);
         assertThat(response.allocation().status().name()).isEqualTo("CONFIRMED");
         assertThat(waitlistStatus(waitA)).isEqualTo("COMPLETED");
