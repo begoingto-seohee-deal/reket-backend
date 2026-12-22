@@ -7,17 +7,19 @@ import com.goingon.reketbackend.domain.event.exception.EventErrorCode;
 import com.goingon.reketbackend.domain.event.mapper.EventMapper;
 import com.goingon.reketbackend.domain.store.service.StoreService;
 import com.goingon.reketbackend.global.exception.BusinessException;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -39,22 +41,91 @@ class EventServiceImplTest {
     @Mock
     private StoreService storeService;
 
-    // 시간 제어를 위한 가짜 Clock 객체 생성
-    @Mock
-    private Clock clock;
+    private static final LocalDateTime START = LocalDateTime.of(2030, 1, 1, 10, 0);
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
-    // 테스트할 실제 Service 객체 생성 및 Mock 의존성 주입
-    @InjectMocks
     private EventServiceImpl eventService;
+
+    @BeforeEach
+    void setUp() {
+        setTime(START.minusSeconds(1));
+    }
+
+    private void setTime(LocalDateTime now) {
+        Clock clock = Clock.fixed(now.atZone(SEOUL).toInstant(), SEOUL);
+        eventService = new EventServiceImpl(eventMapper, clock, storeService);
+    }
+
+    private SaleEvent lockedEvent() {
+        SaleEvent event = SaleEvent.builder().storeId(7L).startAt(START).endAt(START.plusHours(1))
+            .cancelDeadlineAt(START.plusHours(2)).allocationEndAt(START.plusHours(3)).build();
+        when(eventMapper.findByIdForUpdate(5L)).thenReturn(Optional.of(event));
+        return event;
+    }
+
+    @Test
+    @DisplayName("판매 시작 1초 전에는 시작 시각을 미래로 변경할 수 있다")
+    void rescheduleBeforeStart() {
+        lockedEvent();
+        LocalDateTime next = START.plusMinutes(10);
+        var request = new UpdateEventRequest(null, null, null, next, null, null, null);
+        when(eventMapper.updateEvent(5L, request)).thenReturn(1);
+        when(eventMapper.findDetailById(5L)).thenReturn(Optional.of(SaleEvent.builder().startAt(next).build()));
+
+        assertEquals(next, eventService.updateEvent(3L, 5L, request).getStartAt());
+        verify(eventMapper).updateEvent(5L, request);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {-1, 0})
+    @DisplayName("판매 전에도 변경할 시작 시각이 과거나 현재이면 거절한다")
+    void rejectNonFutureStart(int secondsFromNow) {
+        lockedEvent();
+        LocalDateTime next = START.minusSeconds(1).plusSeconds(secondsFromNow);
+        var request = new UpdateEventRequest(null, null, null, next, null, null, null);
+
+        var error = assertThrows(BusinessException.class, () -> eventService.updateEvent(3L, 5L, request));
+        assertEquals(EventErrorCode.INVALID_EVENT_START_AT, error.getErrorCode());
+        verify(eventMapper).findByIdForUpdate(5L);
+        verifyNoMoreInteractions(eventMapper);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1})
+    @DisplayName("기존 시작 정각과 이후에는 미래로 미루는 요청과 삭제 모두 거절한다")
+    void restrictFromStart(int elapsedSeconds) {
+        setTime(START.plusSeconds(elapsedSeconds));
+        lockedEvent();
+        var request = new UpdateEventRequest("새 제목", null, null, START.plusMinutes(5), null, null, null);
+
+        var update = assertThrows(BusinessException.class, () -> eventService.updateEvent(3L, 5L, request));
+        var delete = assertThrows(BusinessException.class, () -> eventService.deleteEvent(3L, 5L));
+
+        assertEquals(EventErrorCode.EVENT_UPDATE_RESTRICTED, update.getErrorCode());
+        assertEquals(EventErrorCode.EVENT_DELETE_RESTRICTED, delete.getErrorCode());
+        verify(eventMapper, org.mockito.Mockito.times(2)).findByIdForUpdate(5L);
+        verifyNoMoreInteractions(eventMapper);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1})
+    @DisplayName("판매 시작 정각과 이후에도 제목·설명·이미지 변경을 허용한다")
+    void allowDisplayChanges(int elapsedSeconds) {
+        setTime(START.plusSeconds(elapsedSeconds));
+        SaleEvent event = lockedEvent();
+        var request = new UpdateEventRequest("새 제목", "새 설명", "new.png", null, null, null, null);
+        when(eventMapper.updateEvent(5L, request)).thenReturn(1);
+        when(eventMapper.findDetailById(5L)).thenReturn(Optional.of(event));
+
+        assertEquals(START, eventService.updateEvent(3L, 5L, request).getStartAt());
+        verify(eventMapper).updateEvent(5L, request);
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {"PATCH", "DELETE"})
-    @DisplayName("이벤트를 먼저 잠그고 저장된 상점의 소유권을 확인한 후 변경한다")
+    @DisplayName("시작 1초 전에는 이벤트를 잠그고 저장된 상점의 소유권을 확인한 후 수정·삭제한다")
     void lockBeforeWrite(String method) {
-        LocalDateTime start = LocalDateTime.of(2030, 1, 1, 10, 0);
-        SaleEvent event = SaleEvent.builder().storeId(7L).startAt(start).endAt(start.plusHours(1))
-            .cancelDeadlineAt(start.plusHours(2)).allocationEndAt(start.plusHours(3)).build();
-        when(eventMapper.findByIdForUpdate(5L)).thenReturn(Optional.of(event));
+        SaleEvent event = lockedEvent();
         var order = inOrder(eventMapper, storeService);
 
         if (method.equals("PATCH")) {

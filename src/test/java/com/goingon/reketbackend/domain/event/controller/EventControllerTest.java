@@ -138,6 +138,50 @@ class EventControllerTest extends InventoryQuotaFixture {
         assertNotFound(missing);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"startAt", "endAt", "cancelDeadlineAt", "allocationEndAt"})
+    @DisplayName("시작한 이벤트의 일정 필드가 포함되면 제목까지 변경하지 않고 409를 반환한다")
+    void rejectScheduleAfterStart(String field) throws Exception {
+        startSale();
+        var before = snapshot();
+        String body = """
+            {"title":"새 제목","%s":"2099-01-02T00:00:00"}
+            """.formatted(field);
+
+        error(change(body).header(HttpHeaders.AUTHORIZATION, owner), 409, "EVENT_UPDATE_RESTRICTED");
+        assertThat(snapshot()).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("판매 중에는 제목·설명·이미지를 수정할 수 있지만 삭제는 409로 거절한다")
+    void allowDisplayOnlyAfterStart() throws Exception {
+        startSale();
+        mvc.perform(change("""
+                {"title":"새 제목","description":"새 설명","imageUrl":"new.png"}
+                """).header(HttpHeaders.AUTHORIZATION, owner))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.title").value("새 제목"))
+            .andExpect(jsonPath("$.data.description").value("새 설명"))
+            .andExpect(jsonPath("$.data.imageUrl").value("new.png"));
+
+        var updated = snapshot();
+        error(delete(ITEM, eventId).header(HttpHeaders.AUTHORIZATION, owner), 409, "EVENT_DELETE_RESTRICTED");
+        assertThat(snapshot()).isEqualTo(updated);
+    }
+
+    @Test
+    @DisplayName("판매 예정 이벤트의 시작 시각을 과거로 바꾸면 400을 반환한다")
+    void rejectPastStart() throws Exception {
+        var before = snapshot();
+        error(change("{\"startAt\":\"2000-01-01T00:00:00\"}").header(HttpHeaders.AUTHORIZATION, owner),
+            400, "INVALID_EVENT_START_AT");
+        assertThat(snapshot()).isEqualTo(before);
+    }
+
+    private void startSale() {
+        jdbc.update("UPDATE sale_events SET start_at = '2000-01-01' WHERE event_id = ?", eventId);
+    }
+
     private void assertNotFound(long id) throws Exception {
         error(get(ITEM, id), 404, "EVENT_NOT_FOUND");
         error(patch(ITEM, id).contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"변경\"}")
