@@ -125,8 +125,8 @@ public class ProductServiceImpl implements ProductService{
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public void validateActiveProductForShare(Long productId) {
-        productMapper.findActiveProductIdForShare(productId)
+    public Long getEventIdForShare(Long productId) {
+        return productMapper.findEventIdForShare(productId)
             .orElseThrow(() ->
                 new BusinessException(
                     ProductErrorCode.PRODUCT_NOT_FOUND
@@ -220,4 +220,5 @@ public class ProductServiceImpl implements ProductService{
 
         return event;
     }
+
 }

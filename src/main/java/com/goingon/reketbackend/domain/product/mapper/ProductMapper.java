@@ -18,8 +18,7 @@ public interface ProductMapper {
 
     Optional<ProductDetailResponse> findDetailById(@Param("productId") Long productId);
 
-    // 상품 존재 여부 확인 및 공유 잠금 획득
-    Optional<Long> findActiveProductIdForShare(@Param("productId") Long productId);
+    Optional<Long> findEventIdForShare(@Param("productId") Long productId);
 
     List<ProductListResponse> findByEventId(@Param("eventId") Long eventId);
 
@@ -31,4 +30,6 @@ public interface ProductMapper {
 
     // 상품 논리 삭제
     int softDelete(@Param("productId") Long productId);
+
+
 }

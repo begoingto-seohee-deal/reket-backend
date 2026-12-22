@@ -41,9 +41,9 @@
     </select>
 
 
-    <!-- 상품 존재 여부 확인 및 공유 잠금 획득 -->
-    <select id="findActiveProductIdForShare" resultType="Long">
-        SELECT product_id
+    <!-- 활성 상품 공유 잠금 획득 및 판매 이벤트 ID 조회 -->
+    <select id="findEventIdForShare" resultType="Long">
+        SELECT event_id
         FROM products
         WHERE product_id = #{productId}
         AND is_deleted = FALSE

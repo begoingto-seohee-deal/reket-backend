@@ -31,6 +31,6 @@ public interface ProductService {
     // 상품 논리 삭제
     void deleteProduct(Long userId, Long productId);
 
-    // 상품 존재 여부 검증 및 공유 잠금
-    void validateActiveProductForShare(Long productId);
+    // 활성 상품 공유 잠금 획득 및 판매 이벤트 ID 반환
+    Long getEventIdForShare(Long productId);
 }
