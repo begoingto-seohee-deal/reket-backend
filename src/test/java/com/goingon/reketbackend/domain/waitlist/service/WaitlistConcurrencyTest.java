@@ -22,6 +22,8 @@ import org.springframework.jdbc.support.KeyHolder;
 
 import java.sql.PreparedStatement;
 import java.sql.Statement;
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -60,6 +62,9 @@ class WaitlistConcurrencyTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private Clock clock;
+
     private final List<Long> userIds = new ArrayList<>();
     private Long sellerId;
     private Long storeId;
@@ -75,10 +80,12 @@ class WaitlistConcurrencyTest {
         storeId = insertAndGetId("""
                 INSERT INTO stores (user_id, category_id, name, phone_number, business_registration_number)
                 VALUES (?, ?, '동시성 상점', '02-123-4567', '123-45-67890')""", sellerId, categoryId);
+        // 판매 중인 이벤트. 날짜를 고정하면 실행 날짜에 따라 판매 기간 검증에 걸리므로 현재 시각 기준으로 만든다
+        LocalDateTime now = LocalDateTime.now(clock);
         eventId = insertAndGetId("""
                 INSERT INTO sale_events (store_id, title, start_at, end_at, cancel_deadline_at, allocation_end_at)
-                VALUES (?, '동시성 이벤트', '2026-12-01 10:00', '2026-12-31 10:00', '2026-12-31 10:00', '2027-01-05 10:00')""",
-                storeId);
+                VALUES (?, '동시성 이벤트', ?, ?, ?, ?)""",
+                storeId, now.minusDays(1), now.plusDays(9), now.plusDays(9), now.plusDays(14));
         productId = insertAndGetId(
                 "INSERT INTO products (event_id, name, price, purchase_limit) VALUES (?, '동시성 모찌', 3000, ?)",
                 eventId, PURCHASE_LIMIT);
@@ -231,6 +238,46 @@ class WaitlistConcurrencyTest {
         // 1로 줄이는 요청 중 하나는 순서와 상관없이 항상 성공하므로 최종 값은 1
         assertThat(remaining).isEqualTo(1);
         assertThat(waitingQuantity(buyer)).isEqualTo(1);
+    }
+
+    @RepeatedTest(3)
+    @DisplayName("같은 대기에 취소와 수량 감소가 동시에 오면 취소 1건이 성공하고, 한도는 남은 수량만큼 정확히 한 번 복구된다")
+    void concurrentCancelAndDecrease() throws Exception {
+        Long buyer = createUser("cross-" + UUID.randomUUID().toString().substring(0, 8));
+        // 다른 대기(2)를 두어, 한도를 중복 복구하면 waiting_quantity가 2보다 작아지게 한다
+        waitlistService.apply(buyer, new WaitlistApplyRequest(productId, 2), "keep");
+        Long waitlistId = waitlistService.apply(buyer, new WaitlistApplyRequest(productId, 3), "cross")
+                .waitlist().waitlistId();
+
+        // 취소 4건, 3 → 1 감소 4건을 섞어서 동시에 보낸다
+        List<Callable<String>> tasks = new ArrayList<>();
+        for (int i = 0; i < THREADS; i++) {
+            if (i % 2 == 0) {
+                tasks.add(() -> {
+                    waitlistService.cancel(buyer, waitlistId);
+                    return "cancel";
+                });
+            } else {
+                tasks.add(() -> {
+                    waitlistService.decreaseQuantity(buyer, waitlistId, 1);
+                    return "decrease";
+                });
+            }
+        }
+        List<Outcome<String>> outcomes = runConcurrently(tasks);
+
+        // 취소가 먼저면 감소는 전부 실패, 감소가 먼저 1건 성공해도 그 뒤 취소 1건은 성공한다
+        assertThat(outcomes.stream().filter(outcome -> "cancel".equals(outcome.value())).count()).isEqualTo(1);
+        assertThat(outcomes.stream().filter(outcome -> "decrease".equals(outcome.value())).count()).isLessThanOrEqualTo(1);
+        assertThat(outcomes.stream().filter(outcome -> outcome.error() != null))
+                .allSatisfy(outcome -> assertThat(errorCodeOf(outcome.error())).isIn(
+                        WaitlistErrorCode.WAITLIST_NOT_ACTIVE,
+                        WaitlistErrorCode.INVALID_DECREASE_QUANTITY));
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT status FROM waitlists WHERE waitlist_id = ?", String.class, waitlistId)).isEqualTo("CANCELLED");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT remaining_quantity FROM waitlists WHERE waitlist_id = ?", Integer.class, waitlistId)).isZero();
+        assertThat(waitingQuantity(buyer)).isEqualTo(2);
     }
 
     // ---- 실행 도구 ----
