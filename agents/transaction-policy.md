@@ -52,6 +52,8 @@
 | 발생 상황 | 재고 이동 | movementKey | 생성 |
 |---|---|---|---|
 | 초기 재고 생성 | → available | `INIT:{productId}` | A |
+| 초기 재고 증가 (INITIAL_STOCK_INCREASED) | → available | `INIT_UPDATE:{productId}:{UUID}` | A |
+| 초기 재고 감소 (INITIAL_STOCK_DECREASED) | available → | `INIT_UPDATE:{productId}:{UUID}` | A |
 | 선착순 임시 확보 | available → hold | `ORDER_HOLD:{orderItemId}` | A |
 | 구매 확정 | hold → confirmed | `ORDER_CONFIRM:{orderItemId}` | A |
 | 주문 취소 | → pending | `ORDER_CANCEL:{orderItemId}` | A |
@@ -64,6 +66,10 @@
   - 새로운 복구 작업이면 새 키, 같은 작업의 재시도면 기존 키를 재사용한다.
   - 재고 잠금(`lockByProductId`)을 획득한 뒤 pending 수량과 배정 가능 여부를 다시 확인하고 호출한다.
   - 스케줄러는 실행마다 이전 수량을 재사용하지 않고, 재고를 다시 잠근 후 현재 처리할 수량을 계산한다.
+- 초기 재고 수정은 판매 시작 전에만 허용한다.
+- INIT_UPDATE의 UUID는 재고 변경 작업마다 새로 생성한다.
+- 변경 전후 수량의 차이를 절댓값으로 기록한다.
+- 동일 수량 요청은 재고 변경 및 이동 이력을 생성하지 않는다.
 - 재고 이동, 이력 저장, 중복 키 제약 처리는 A(재고)가 담당한다.
 
 ## 대기 신청 호출 순서 (2026-12-18 A/B 합의)

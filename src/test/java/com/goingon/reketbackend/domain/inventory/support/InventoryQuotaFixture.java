@@ -31,7 +31,7 @@ public abstract class InventoryQuotaFixture {
     protected long productId;
     private long categoryId;
     private long storeId;
-    private long eventId;
+    protected long eventId;
 
     @BeforeEach
     void prepare(@Autowired JdbcTemplate jdbc, @Autowired TransactionTemplate tx,
@@ -208,7 +208,9 @@ public abstract class InventoryQuotaFixture {
             return;
         }
         tx.executeWithoutResult(status -> {
-            jdbc.update("DELETE FROM inventory_histories WHERE product_id = ?", productId);
+            jdbc.update("""
+                DELETE h FROM inventory_histories h JOIN products p USING (product_id) WHERE p.event_id = ?
+                """, eventId);
             jdbc.update("""
                 DELETE a FROM stock_allocations a JOIN waitlists w USING (waitlist_id)
                 WHERE w.product_id = ?

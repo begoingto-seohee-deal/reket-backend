@@ -15,6 +15,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -74,22 +76,29 @@ public class InventoryServiceImpl implements InventoryService {
 
 
 
-    //상품별 재고 조회 및 비관적 잠금
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public StockSnapshot lockByProductId(Long productId){
-
-        Inventory inventory = inventoryMapper
-            .findByProductIdForUpdate(productId)
-            .orElseThrow(()->
+    public StockSnapshot lockByProductId(Long productId) {
+        return findAndLockByProductId(productId)
+            .orElseThrow(() ->
                 new BusinessException(
                     InventoryErrorCode.INVENTORY_NOT_FOUND
-                ));
-        return new StockSnapshot(
-            inventory.getAvailableStock(),
-            inventory.getPendingStock()
-        );
+                )
+            );
     }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<StockSnapshot> findAndLockByProductId(
+        Long productId
+    ) {
+        return inventoryMapper.findByProductIdForUpdate(productId)
+            .map(inventory -> new StockSnapshot(
+                inventory.getAvailableStock(),
+                inventory.getPendingStock()
+            ));
+    }
+
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
@@ -311,5 +320,60 @@ public class InventoryServiceImpl implements InventoryService {
                     + "updatedRows=" + updatedRows
             );
         }
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void updateInitialStock(Long productId, int initialStock) {
+
+        // 1. 변경 요청 수량 검증
+        validateQuantity(initialStock);
+
+        // 2. 기존 재고 조회 및 배타적 잠금
+        Inventory inventory = inventoryMapper
+            .findByProductIdForUpdate(productId)
+            .orElseThrow(() ->
+                new BusinessException(
+                    InventoryErrorCode.INVENTORY_NOT_FOUND
+                )
+            );
+
+        // 3. 기존 재고와 변경 요청 수량의 차이 계산
+        int difference = initialStock - inventory.getTotalStock();
+
+        // 4. 변경 사항이 없는 경우 종료
+        if (difference == 0) {
+            return;
+        }
+
+        // 5. 초기 재고 수정
+        int updatedRows = inventoryMapper.updateInitialStock(
+            productId,
+            initialStock
+        );
+
+        // 6. 재고 변경 결과 검증
+        if (updatedRows != 1) {
+            throw new BusinessException(
+                InventoryErrorCode.INVENTORY_UPDATE_FAILED
+            );
+        }
+
+        // 7. 재고 증감 여부 확인
+        boolean increased = difference > 0;
+
+        // 8. 재고 변경 이력 저장
+        saveHistory(
+            InventoryHistory.builder()
+                .productId(productId)
+                .fromState(increased ? null : InventoryState.AVAILABLE)
+                .toState(increased ? InventoryState.AVAILABLE : null)
+                .quantity(Math.abs(difference))
+                .eventType(increased
+                    ? InventoryEventType.INITIAL_STOCK_INCREASED
+                    : InventoryEventType.INITIAL_STOCK_DECREASED)
+                .movementKey("INIT_UPDATE:" + productId + ":" + UUID.randomUUID())
+                .build()
+        );
     }
 }

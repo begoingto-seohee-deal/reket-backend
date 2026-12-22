@@ -98,4 +98,17 @@
         ORDER BY product_id ASC
         LIMIT #{limit}
     </select>
+
+    <!-- 판매 시작 전 초기 재고 수정 -->
+    <update id="updateInitialStock">
+        UPDATE inventories
+        SET total_stock = #{initialStock},
+            available_stock = #{initialStock}
+        WHERE product_id = #{productId}
+            AND #{initialStock} > 0
+            AND total_stock = available_stock
+            AND hold_stock = 0
+            AND confirmed_stock = 0
+            AND pending_stock = 0
+    </update>
 </mapper>

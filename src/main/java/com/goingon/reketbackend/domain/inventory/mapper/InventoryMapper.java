@@ -15,6 +15,12 @@ public interface InventoryMapper {
         @Param("initialStock") int initialStock
     );
 
+    // 판매 시작 전 초기 재고 수정
+    int updateInitialStock(
+        @Param("productId") Long productId,
+        @Param("initialStock") int initialStock
+    );
+
     //일반 재고 조회
     Optional<Inventory> findByProductId(
         @Param("productId") Long productId
