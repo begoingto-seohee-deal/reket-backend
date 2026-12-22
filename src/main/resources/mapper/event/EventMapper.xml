@@ -68,6 +68,11 @@
             AND s.category_id = #{request.categoryId}
         </if>
 
+        <!-- 상점 검색 -->
+        <if test="request.storeId != null">
+            AND e.store_id = #{request.storeId}
+        </if>
+
         <!-- 판매 상태 검색 -->
         <if test="request.status != null">
             <choose>
@@ -112,7 +117,15 @@
         <!-- 공통 검색 조건 삽입 -->
         <include refid="eventSearchCondition"/>
 
-        ORDER BY e.created_at DESC, e.event_id DESC
+        <!-- 시작 시각이 같으면 event_id로 순서를 고정해 페이지 간 중복·누락을 막는다 -->
+        <choose>
+            <when test="request.sortByStartAt()">
+                ORDER BY e.start_at ASC, e.event_id ASC
+            </when>
+            <otherwise>
+                ORDER BY e.created_at DESC, e.event_id DESC
+            </otherwise>
+        </choose>
 
         LIMIT #{request.size}
         OFFSET #{request.offset}
