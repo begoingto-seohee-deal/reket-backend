@@ -1,6 +1,7 @@
 package com.goingon.reketbackend.domain.notification.controller;
 
 import com.goingon.reketbackend.domain.notification.dto.request.NotificationSearchRequest;
+import com.goingon.reketbackend.domain.notification.dto.response.NotificationReadAllResponse;
 import com.goingon.reketbackend.domain.notification.dto.response.NotificationResponse;
 import com.goingon.reketbackend.domain.notification.service.NotificationService;
 import com.goingon.reketbackend.global.response.ApiResponse;
@@ -17,7 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 내 알림 목록·읽음 처리 (NOTI-002). 모두 로그인 필요.
- * 읽음은 몇 번을 보내도 결과가 같아서(처음 읽은 시각 유지) Idempotency-Key를 받지 않는다.
+ * 단건·전체 읽음 모두 몇 번을 보내도 결과가 같아서(처음 읽은 시각 유지) Idempotency-Key를 받지 않는다.
  */
 @RestController
 @RequiredArgsConstructor
@@ -36,5 +37,10 @@ public class NotificationController {
     public ResponseEntity<ApiResponse<NotificationResponse>> read(@AuthenticationPrincipal Long userId,
                                                                   @PathVariable Long notificationId) {
         return ResponseEntity.ok(ApiResponse.ok(notificationService.read(userId, notificationId)));
+    }
+
+    @PatchMapping("/api/v1/users/me/notifications/read-all")
+    public ResponseEntity<ApiResponse<NotificationReadAllResponse>> readAll(@AuthenticationPrincipal Long userId) {
+        return ResponseEntity.ok(ApiResponse.ok(notificationService.readAll(userId)));
     }
 }

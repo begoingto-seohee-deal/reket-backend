@@ -110,6 +110,14 @@ class NotificationServiceImplTest {
                 .isInstanceOf(IllegalStateException.class);
     }
 
+    @Test
+    @DisplayName("전체 읽음은 현재 시각으로 내 안 읽은 알림을 읽음 처리하고 새로 읽은 개수를 준다")
+    void readAll() {
+        given(notificationMapper.markAllRead(OWNER, NOW)).willReturn(3);
+
+        assertThat(notificationService.readAll(OWNER).readCount()).isEqualTo(3);
+    }
+
     private static Notification notification(LocalDateTime readAt) {
         Notification notification = Notification.allocationReserved(
                 OWNER, 10L, "딸기 모찌", 1, NOW.plusHours(3), NOW.minusHours(2));

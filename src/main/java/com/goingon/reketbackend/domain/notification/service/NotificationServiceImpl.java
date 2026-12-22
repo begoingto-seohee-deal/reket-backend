@@ -1,6 +1,7 @@
 package com.goingon.reketbackend.domain.notification.service;
 
 import com.goingon.reketbackend.domain.notification.dto.request.NotificationSearchRequest;
+import com.goingon.reketbackend.domain.notification.dto.response.NotificationReadAllResponse;
 import com.goingon.reketbackend.domain.notification.dto.response.NotificationResponse;
 import com.goingon.reketbackend.domain.notification.entity.Notification;
 import com.goingon.reketbackend.domain.notification.exception.NotificationErrorCode;
@@ -56,5 +57,12 @@ public class NotificationServiceImpl implements NotificationService {
             throw new IllegalStateException("잠금 아래에서 알림 읽음 상태가 바뀌었습니다. notificationId=" + notificationId);
         }
         return NotificationResponse.from(notification);
+    }
+
+    @Override
+    @Transactional
+    public NotificationReadAllResponse readAll(Long userId) {
+        // 조건부 UPDATE 한 번. 단건 읽음이 잠근 행은 기다렸다가 read_at IS NULL을 다시 확인하므로 시각을 덮어쓰지 않는다
+        return new NotificationReadAllResponse(notificationMapper.markAllRead(userId, LocalDateTime.now(clock)));
     }
 }

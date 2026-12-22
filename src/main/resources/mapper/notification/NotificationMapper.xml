@@ -73,4 +73,11 @@
         WHERE notification_id = #{notificationId}
         AND read_at IS NULL
     </update>
+
+    <update id="markAllRead">
+        UPDATE notifications
+        SET read_at = #{readAt}
+        WHERE user_id = #{userId}
+        AND read_at IS NULL
+    </update>
 </mapper>

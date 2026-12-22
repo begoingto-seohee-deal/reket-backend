@@ -60,11 +60,12 @@ class NotificationControllerTest {
     }
 
     @Test
-    @DisplayName("토큰이 없으면 목록·읽음 모두 401")
+    @DisplayName("토큰이 없으면 목록·읽음·전체 읽음 모두 401")
     void requiresLogin() throws Exception {
         Long id = insertNotification(owner, BASE, null);
 
         mockMvc.perform(get("/api/v1/users/me/notifications")).andExpect(status().isUnauthorized());
+        mockMvc.perform(patch("/api/v1/users/me/notifications/read-all")).andExpect(status().isUnauthorized());
         mockMvc.perform(patch("/api/v1/notifications/{id}/read", id))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
@@ -150,6 +151,29 @@ class NotificationControllerTest {
                         .header(HttpHeaders.AUTHORIZATION, ownerBearer))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOTIFICATION_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("전체 읽음은 내 안 읽은 알림만 읽음 처리하고 개수를 준다. 이미 읽은 알림 시각과 남의 알림은 그대로, 다시 보내면 0건")
+    void readAll() throws Exception {
+        LocalDateTime alreadyReadAt = BASE.plusMinutes(5);
+        Long alreadyRead = insertNotification(owner, BASE, alreadyReadAt);
+        Long unread1 = insertNotification(owner, BASE.plusHours(1), null);
+        Long unread2 = insertNotification(owner, BASE.plusHours(2), null);
+        Long othersUnread = insertNotification(createUser("noti-api-third@reket.com"), BASE, null);
+
+        mockMvc.perform(patch("/api/v1/users/me/notifications/read-all").header(HttpHeaders.AUTHORIZATION, ownerBearer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.readCount").value(2));
+
+        assertThat(readAt(unread1)).isNotNull();
+        assertThat(readAt(unread2)).isEqualTo(readAt(unread1));
+        assertThat(readAt(alreadyRead)).isEqualTo(alreadyReadAt);
+        assertThat(readAt(othersUnread)).isNull();
+
+        mockMvc.perform(patch("/api/v1/users/me/notifications/read-all").header(HttpHeaders.AUTHORIZATION, ownerBearer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.readCount").value(0));
     }
 
     // ---- 도구 ----
