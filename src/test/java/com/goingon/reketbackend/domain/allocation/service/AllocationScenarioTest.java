@@ -25,8 +25,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 
 /**
@@ -86,7 +85,7 @@ class AllocationScenarioTest {
     void setUp() {
         fixture = new CommittedAllocationFixture(jdbcTemplate, userMapper, clock);
         productId = fixture.setUpSoldOutProduct();
-        given(waitlistOrderCreator.createWaitlistOrder(anyLong(), anyLong(), anyLong(), anyInt())).willReturn(1L);
+        given(waitlistOrderCreator.createWaitlistOrder(any())).willReturn(1L);
     }
 
     @AfterEach

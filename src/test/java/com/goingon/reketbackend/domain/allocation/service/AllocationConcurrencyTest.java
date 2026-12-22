@@ -32,8 +32,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 
 /**
@@ -73,7 +72,7 @@ class AllocationConcurrencyTest {
     void setUp() {
         fixture = new CommittedAllocationFixture(jdbcTemplate, userMapper, clock);
         productId = fixture.setUpSoldOutProduct();
-        given(waitlistOrderCreator.createWaitlistOrder(anyLong(), anyLong(), anyLong(), anyInt())).willReturn(1L);
+        given(waitlistOrderCreator.createWaitlistOrder(any())).willReturn(1L);
     }
 
     @AfterEach
