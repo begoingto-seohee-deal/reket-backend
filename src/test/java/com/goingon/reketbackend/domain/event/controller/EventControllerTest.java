@@ -86,8 +86,17 @@ class EventControllerTest extends InventoryQuotaFixture {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"{}", "{\"title\":\"   \"}", "{\"title\":\"\"}"})
-    @DisplayName("빈 요청과 공백 또는 빈 제목은 400으로 거절한다")
+    @ValueSource(strings = {"{}", "{\"title\":null}"})
+    @DisplayName("수정할 필드가 없는 요청은 400 EMPTY_EVENT_UPDATE로 거절한다")
+    void emptyUpdate(String body) throws Exception {
+        var before = snapshot();
+        error(change(body).header(HttpHeaders.AUTHORIZATION, owner), 400, "EMPTY_EVENT_UPDATE");
+        assertThat(snapshot()).isEqualTo(before);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"title\":\"   \"}", "{\"title\":\"\"}"})
+    @DisplayName("공백 또는 빈 제목은 400 INVALID_INPUT으로 거절한다")
     void invalidInput(String body) throws Exception {
         var before = snapshot();
         error(change(body).header(HttpHeaders.AUTHORIZATION, owner), 400, "INVALID_INPUT");

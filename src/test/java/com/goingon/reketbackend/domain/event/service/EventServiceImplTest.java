@@ -48,7 +48,7 @@ class EventServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        setTime(START.minusSeconds(1));
+        setTime(START.minusMinutes(20));
     }
 
     private void setTime(LocalDateTime now) {
@@ -64,10 +64,22 @@ class EventServiceImplTest {
     }
 
     @Test
-    @DisplayName("판매 시작 1초 전에는 시작 시각을 미래로 변경할 수 있다")
-    void rescheduleBeforeStart() {
+    @DisplayName("빈 수정 요청은 잠금 전에 거절한다")
+    void emptyUpdate() {
+        var request = new UpdateEventRequest(null, null, null, null, null, null, null);
+        var error = assertThrows(BusinessException.class, () -> eventService.updateEvent(3L, 5L, request));
+        assertEquals(EventErrorCode.EMPTY_EVENT_UPDATE, error.getErrorCode());
+        verifyNoInteractions(eventMapper, storeService);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"601, 1200", "600, 1200", "1200, 601", "1200, 600"})
+    @DisplayName("기존 시작과 새 시작이 각각 10분 1초 또는 정확히 10분 남아 있으면 변경할 수 있다")
+    void rescheduleBeforeStart(int remainingSeconds, int newLeadSeconds) {
+        LocalDateTime now = START.minusSeconds(remainingSeconds);
+        setTime(now);
         lockedEvent();
-        LocalDateTime next = START.plusMinutes(10);
+        LocalDateTime next = now.plusSeconds(newLeadSeconds);
         var request = new UpdateEventRequest(null, null, null, next, null, null, null);
         when(eventMapper.updateEvent(5L, request)).thenReturn(1);
         when(eventMapper.findDetailById(5L)).thenReturn(Optional.of(SaleEvent.builder().startAt(next).build()));
@@ -77,11 +89,11 @@ class EventServiceImplTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {-1, 0})
-    @DisplayName("판매 전에도 변경할 시작 시각이 과거나 현재이면 거절한다")
-    void rejectNonFutureStart(int secondsFromNow) {
+    @ValueSource(ints = {-1, 0, 599})
+    @DisplayName("새 시작 시각이 과거·현재 또는 9분 59초 후이면 거절한다")
+    void rejectEarlyStart(int secondsFromNow) {
         lockedEvent();
-        LocalDateTime next = START.minusSeconds(1).plusSeconds(secondsFromNow);
+        LocalDateTime next = START.minusMinutes(20).plusSeconds(secondsFromNow);
         var request = new UpdateEventRequest(null, null, null, next, null, null, null);
 
         var error = assertThrows(BusinessException.class, () -> eventService.updateEvent(3L, 5L, request));
@@ -91,12 +103,12 @@ class EventServiceImplTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {0, 1})
-    @DisplayName("기존 시작 정각과 이후에는 미래로 미루는 요청과 삭제 모두 거절한다")
-    void restrictFromStart(int elapsedSeconds) {
+    @ValueSource(ints = {-599, -1, 0, 1})
+    @DisplayName("기존 시작 9분 59초 전부터 정각과 이후까지 일정 연기와 삭제 모두 거절한다")
+    void restrictNearStart(int elapsedSeconds) {
         setTime(START.plusSeconds(elapsedSeconds));
         lockedEvent();
-        var request = new UpdateEventRequest("새 제목", null, null, START.plusMinutes(5), null, null, null);
+        var request = new UpdateEventRequest("새 제목", null, null, START.plusMinutes(20), null, null, null);
 
         var update = assertThrows(BusinessException.class, () -> eventService.updateEvent(3L, 5L, request));
         var delete = assertThrows(BusinessException.class, () -> eventService.deleteEvent(3L, 5L));
@@ -108,8 +120,8 @@ class EventServiceImplTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {0, 1})
-    @DisplayName("판매 시작 정각과 이후에도 제목·설명·이미지 변경을 허용한다")
+    @ValueSource(ints = {-599, 0, 1})
+    @DisplayName("시작 10분 미만과 판매 시작 정각 및 이후에도 제목·설명·이미지 변경을 허용한다")
     void allowDisplayChanges(int elapsedSeconds) {
         setTime(START.plusSeconds(elapsedSeconds));
         SaleEvent event = lockedEvent();
@@ -122,9 +134,10 @@ class EventServiceImplTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"PATCH", "DELETE"})
-    @DisplayName("시작 1초 전에는 이벤트를 잠그고 저장된 상점의 소유권을 확인한 후 수정·삭제한다")
-    void lockBeforeWrite(String method) {
+    @CsvSource({"PATCH, 1", "DELETE, 601", "DELETE, 600"})
+    @DisplayName("잠금과 소유권 확인 후 제목은 시작 1초 전에도 수정하고 삭제는 10분 전까지 허용한다")
+    void lockBeforeWrite(String method, int remainingSeconds) {
+        setTime(START.minusSeconds(remainingSeconds));
         SaleEvent event = lockedEvent();
         var order = inOrder(eventMapper, storeService);
 
