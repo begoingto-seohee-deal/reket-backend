@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.goingon.reketbackend.domain.order.mapper.OrderMapper">
+
+    <sql id="orderColumns">
+        o.order_id,
+        o.user_id,
+        o.event_id,
+        o.order_type,
+        o.status,
+        o.total_price,
+        o.reserved_at,
+        o.expires_at,
+        o.confirmed_at,
+        o.cancelled_at,
+        o.idempotency_key,
+        e.title AS event_title,
+        e.cancel_deadline_at
+    </sql>
+
+    <insert id="insertOrder" parameterType="Order" useGeneratedKeys="true" keyProperty="orderId">
+        INSERT INTO orders (
+            user_id, event_id, order_type, status, total_price,
+            reserved_at, expires_at, idempotency_key
+        )
+        VALUES (
+            #{userId}, #{eventId}, #{orderType}, #{status}, #{totalPrice},
+            #{reservedAt}, #{expiresAt}, #{idempotencyKey}
+        )
+    </insert>
+
+    <insert id="insertItem" parameterType="OrderItem" useGeneratedKeys="true" keyProperty="orderItemId">
+        INSERT INTO order_items (order_id, product_id, product_name, quantity, unit_price)
+        VALUES (#{orderId}, #{productId}, #{productName}, #{quantity}, #{unitPrice})
+    </insert>
+
+    <select id="findByUserIdAndIdempotencyKey" resultType="Order">
+        SELECT <include refid="orderColumns"/>
+        FROM orders o
+        INNER JOIN sale_events e ON e.event_id = o.event_id
+        WHERE o.user_id = #{userId}
+          AND o.idempotency_key = #{idempotencyKey}
+    </select>
+
+    <select id="findById" resultType="Order">
+        SELECT <include refid="orderColumns"/>
+        FROM orders o
+        INNER JOIN sale_events e ON e.event_id = o.event_id
+        WHERE o.order_id = #{orderId}
+    </select>
+
+    <!-- 이벤트 행은 잠그지 않고 주문 행만 잠근다 -->
+    <select id="findByIdForUpdate" resultType="Order">
+        SELECT <include refid="orderColumns"/>
+        FROM orders o
+        INNER JOIN sale_events e ON e.event_id = o.event_id
+        WHERE o.order_id = #{orderId}
+        FOR UPDATE OF o
+    </select>
+
+    <select id="findItemsByOrderId" resultType="OrderItem">
+        SELECT order_item_id, order_id, product_id, product_name, quantity, unit_price
+        FROM order_items
+        WHERE order_id = #{orderId}
+        ORDER BY product_id ASC
+    </select>
+
+    <update id="confirm">
+        UPDATE orders
+        SET status = 'CONFIRMED',
+            confirmed_at = #{now}
+        WHERE order_id = #{orderId}
+          AND status = 'RESERVED'
+          AND expires_at &gt; #{now}
+    </update>
+
+    <update id="cancel">
+        UPDATE orders
+        SET status = 'CANCELLED',
+            cancelled_at = #{now}
+        WHERE order_id = #{orderId}
+          AND status = #{fromStatus}
+    </update>
+
+    <update id="expire">
+        UPDATE orders
+        SET status = 'EXPIRED'
+        WHERE order_id = #{orderId}
+          AND status = 'RESERVED'
+          AND expires_at &lt;= #{now}
+    </update>
+
+    <!-- 만료 처리 전이라도 만료 시각이 지난 RESERVED는 EXPIRED로 취급한다 -->
+    <sql id="myOrderCondition">
+        FROM orders o
+        INNER JOIN sale_events e ON e.event_id = o.event_id
+        WHERE o.user_id = #{userId}
+        <if test="request.status != null">
+            <choose>
+                <when test="request.status.name() == 'RESERVED'">
+                    AND o.status = 'RESERVED' AND o.expires_at &gt; #{now}
+                </when>
+                <when test="request.status.name() == 'EXPIRED'">
+                    AND (o.status = 'EXPIRED' OR (o.status = 'RESERVED' AND o.expires_at &lt;= #{now}))
+                </when>
+                <otherwise>
+                    AND o.status = #{request.status}
+                </otherwise>
+            </choose>
+        </if>
+    </sql>
+
+    <select id="findMyOrders"
+            resultType="com.goingon.reketbackend.domain.order.dto.response.OrderSummaryResponse">
+        SELECT
+            o.order_id,
+            o.event_id,
+            e.title AS event_title,
+            o.order_type,
+            CASE
+                WHEN o.status = 'RESERVED' AND o.expires_at &lt;= #{now} THEN 'EXPIRED'
+                ELSE o.status
+            END AS status,
+            o.total_price,
+            (SELECT COUNT(*) FROM order_items i WHERE i.order_id = o.order_id) AS item_count,
+            o.reserved_at,
+            o.expires_at,
+            o.confirmed_at,
+            o.cancelled_at
+        <include refid="myOrderCondition"/>
+        ORDER BY o.created_at DESC, o.order_id DESC
+        LIMIT #{request.size}
+        OFFSET #{request.offset}
+    </select>
+
+    <select id="countMyOrders" resultType="long">
+        SELECT COUNT(*)
+        <include refid="myOrderCondition"/>
+    </select>
+</mapper>

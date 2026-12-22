@@ -64,6 +64,56 @@
                 + #{quantity} &lt;= p.purchase_limit
     </update>
 
+    <!-- 잠금 읽기로 최신 잔여 수량 조회. 상품 행은 호출자가 공유 잠금을 이미 잡으므로 한도 행만 잠근다 -->
+    <select id="findRemainingQuantityForUpdate" resultType="Integer">
+        SELECT
+            GREATEST(p.purchase_limit - q.confirmed_quantity - q.held_quantity - q.waiting_quantity, 0)
+        FROM user_product_quotas q
+        INNER JOIN products p
+            ON q.product_id = p.product_id
+        WHERE q.product_id = #{productId}
+            AND q.user_id = #{userId}
+            AND p.is_deleted = FALSE
+        FOR UPDATE OF q
+    </select>
+
+    <!-- 구매 한도 검증 및 임시 확보 수량 증가 -->
+    <update id="addHeld">
+        UPDATE user_product_quotas q
+        INNER JOIN products p
+            ON q.product_id = p.product_id
+        SET q.held_quantity = q.held_quantity + #{quantity}
+        WHERE q.product_id = #{productId}
+            AND q.user_id = #{userId}
+            AND p.is_deleted = FALSE
+            AND #{quantity} > 0
+            AND q.confirmed_quantity
+                + q.held_quantity
+                + q.waiting_quantity
+                + #{quantity} &lt;= p.purchase_limit
+    </update>
+
+    <!-- 임시 확보 → 구매 확정 -->
+    <update id="moveHeldToConfirmed">
+        UPDATE user_product_quotas
+        SET held_quantity = held_quantity - #{quantity},
+            confirmed_quantity = confirmed_quantity + #{quantity}
+        WHERE product_id = #{productId}
+            AND user_id = #{userId}
+            AND #{quantity} > 0
+            AND held_quantity >= #{quantity}
+    </update>
+
+    <!-- 확정 주문 취소에 따른 구매 확정 수량 차감 -->
+    <update id="releaseConfirmed">
+        UPDATE user_product_quotas
+        SET confirmed_quantity = confirmed_quantity - #{quantity}
+        WHERE product_id = #{productId}
+            AND user_id = #{userId}
+            AND #{quantity} > 0
+            AND confirmed_quantity >= #{quantity}
+    </update>
+
     <!-- 대기 취소 및 대기 수량 차감 -->
     <update id="releaseWaiting">
         UPDATE user_product_quotas

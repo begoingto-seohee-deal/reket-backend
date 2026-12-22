@@ -70,6 +70,31 @@
     </update>
 
     <!-- 임시 확보 → 배정 보류 -->
+    <!-- 선착순 주문 임시 확보. 판매 가능 재고가 부족하면 0행 -->
+    <update id="moveAvailableToHold">
+        UPDATE inventories
+        SET available_stock = available_stock - #{quantity},
+        hold_stock = hold_stock + #{quantity}
+        WHERE product_id = #{productId}
+        AND available_stock >= #{quantity}
+        AND #{quantity} > 0
+    </update>
+    <update id="moveHoldToConfirmed">
+        UPDATE inventories
+        SET hold_stock = hold_stock - #{quantity},
+        confirmed_stock = confirmed_stock + #{quantity}
+        WHERE product_id = #{productId}
+        AND hold_stock >= #{quantity}
+        AND #{quantity} > 0
+    </update>
+    <update id="moveConfirmedToPending">
+        UPDATE inventories
+        SET confirmed_stock = confirmed_stock - #{quantity},
+        pending_stock = pending_stock + #{quantity}
+        WHERE product_id = #{productId}
+        AND confirmed_stock >= #{quantity}
+        AND #{quantity} > 0
+    </update>
     <update id="moveHoldToPending">
         UPDATE inventories
         SET hold_stock = hold_stock - #{quantity},

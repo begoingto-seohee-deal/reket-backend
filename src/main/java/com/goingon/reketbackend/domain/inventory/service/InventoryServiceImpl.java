@@ -279,6 +279,96 @@ public class InventoryServiceImpl implements InventoryService {
         );
     }
 
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void reserveForOrder(Long productId, Long orderId, Long orderItemId, int quantity) {
+        validateQuantity(quantity);
+        validateOrderIds(orderId, orderItemId);
+
+        // 판매 가능 재고만 사용한다. 보류(pending) 재고는 기존 대기자 몫이라 신규 구매가 선점하지 않는다.
+        validateUpdatedRows(
+            inventoryMapper.moveAvailableToHold(productId, quantity),
+            InventoryErrorCode.INSUFFICIENT_STOCK
+        );
+
+        saveHistory(orderHistory(productId, orderId, quantity,
+            InventoryState.AVAILABLE, InventoryState.HOLD,
+            InventoryEventType.ORDER_RESERVED, "ORDER_HOLD:" + orderItemId));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void confirmOrderHold(Long productId, Long orderId, Long orderItemId, int quantity) {
+        validateQuantity(quantity);
+        validateOrderIds(orderId, orderItemId);
+
+        validateUpdatedRows(
+            inventoryMapper.moveHoldToConfirmed(productId, quantity),
+            InventoryErrorCode.INSUFFICIENT_HOLD_STOCK
+        );
+
+        saveHistory(orderHistory(productId, orderId, quantity,
+            InventoryState.HOLD, InventoryState.CONFIRMED,
+            InventoryEventType.ORDER_CONFIRMED, "ORDER_CONFIRM:" + orderItemId));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void returnOrderToPending(
+        Long productId,
+        Long orderId,
+        Long orderItemId,
+        int quantity,
+        OrderReturnReason reason
+    ) {
+        validateQuantity(quantity);
+        validateOrderIds(orderId, orderItemId);
+        if (reason == null) {
+            throw new IllegalArgumentException("반환 사유는 필수입니다.");
+        }
+
+        boolean confirmed = reason == OrderReturnReason.CANCELLED_CONFIRMED;
+        int updatedRows = confirmed
+            ? inventoryMapper.moveConfirmedToPending(productId, quantity)
+            : inventoryMapper.moveHoldToPending(productId, quantity);
+        validateUpdatedRows(
+            updatedRows,
+            confirmed ? InventoryErrorCode.INSUFFICIENT_CONFIRMED_STOCK : InventoryErrorCode.INSUFFICIENT_HOLD_STOCK
+        );
+
+        boolean expired = reason == OrderReturnReason.EXPIRED;
+        saveHistory(orderHistory(productId, orderId, quantity,
+            confirmed ? InventoryState.CONFIRMED : InventoryState.HOLD, InventoryState.PENDING,
+            expired ? InventoryEventType.ORDER_EXPIRED : InventoryEventType.ORDER_CANCELLED,
+            (expired ? "ORDER_EXPIRE:" : "ORDER_CANCEL:") + orderItemId));
+    }
+
+    private void validateOrderIds(Long orderId, Long orderItemId) {
+        if (orderId == null || orderItemId == null) {
+            throw new IllegalArgumentException("주문 ID와 주문 상품 ID는 필수입니다.");
+        }
+    }
+
+    private InventoryHistory orderHistory(
+        Long productId,
+        Long orderId,
+        int quantity,
+        InventoryState from,
+        InventoryState to,
+        InventoryEventType eventType,
+        String movementKey
+    ) {
+        return InventoryHistory.builder()
+            .productId(productId)
+            .orderId(orderId)
+            .fromState(from)
+            .toState(to)
+            .quantity(quantity)
+            .eventType(eventType)
+            .movementKey(movementKey)
+            .build();
+    }
+
     // 재고 이동 수량 검증
     private void validateQuantity(int quantity) {
         if (quantity <= 0) {

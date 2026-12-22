@@ -120,6 +120,44 @@ public class QuotaServiceImpl implements QuotaService {
         );
     }
 
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int lockAndGetRemaining(Long productId, Long userId) {
+        quotaMapper.insertIfAbsent(productId, userId);
+        return quotaMapper.findRemainingQuantityForUpdate(productId, userId)
+            .orElseThrow(() -> new BusinessException(ProductErrorCode.PRODUCT_NOT_FOUND));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void addHeld(Long productId, Long userId, int quantity) {
+        validateQuantity(quantity);
+        validateUpdatedRows(
+            quotaMapper.addHeld(productId, userId, quantity),
+            QuotaErrorCode.PURCHASE_LIMIT_EXCEEDED
+        );
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void moveHeldToConfirmed(Long productId, Long userId, int quantity) {
+        validateQuantity(quantity);
+        validateUpdatedRows(
+            quotaMapper.moveHeldToConfirmed(productId, userId, quantity),
+            QuotaErrorCode.INSUFFICIENT_HELD_QUANTITY
+        );
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void releaseConfirmed(Long productId, Long userId, int quantity) {
+        validateQuantity(quantity);
+        validateUpdatedRows(
+            quotaMapper.releaseConfirmed(productId, userId, quantity),
+            QuotaErrorCode.INSUFFICIENT_CONFIRMED_QUANTITY
+        );
+    }
+
     // 한도 변경 수량 검증
     private void validateQuantity(int quantity) {
         if (quantity <= 0) {

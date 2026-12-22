@@ -37,6 +37,30 @@ public interface InventoryService {
         int limit
     );
 
+    // 선착순 주문 임시 확보: 판매 가능 → 임시 확보 (ORDER_HOLD:{orderItemId})
+    void reserveForOrder(Long productId, Long orderId, Long orderItemId, int quantity);
+
+    // 주문 구매 확정: 임시 확보 → 구매 확정 (ORDER_CONFIRM:{orderItemId})
+    void confirmOrderHold(Long productId, Long orderId, Long orderItemId, int quantity);
+
+    /**
+     * 주문 취소·만료 재고 반환: 대기자 우선 배정을 위해 available이 아니라 pending으로 옮긴다.
+     * 확정 주문 취소는 confirmed → pending, 미확정 주문 취소·만료는 hold → pending.
+     */
+    void returnOrderToPending(
+        Long productId,
+        Long orderId,
+        Long orderItemId,
+        int quantity,
+        OrderReturnReason reason
+    );
+
+    enum OrderReturnReason {
+        CANCELLED_RESERVED,  // 미확정 주문 취소 (hold → pending)
+        CANCELLED_CONFIRMED, // 확정 주문 취소 (confirmed → pending)
+        EXPIRED              // 미확정 주문 만료 (hold → pending)
+    }
+
     // 상품 등록 시 초기 재고 생성
     void initializeStock(Long productId, int initialStock);
 
