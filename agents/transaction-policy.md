@@ -79,6 +79,8 @@
 
 1. `inventoryService.lockByProductId(productId)` — 상품 재고 행 잠금 (A)
 2. 대기 신청 가능 여부·멱등성 검증 — 수량 변경 전 (B)
+   - 멱등 재요청이면 기간과 무관하게 기존 결과를 재응답하고 끝낸다.
+   - `productService.getEventIdForShare(productId)`(상품 공유 잠금, A)로 eventId를 얻어 판매 기간을 검증한다. 판매 시작 전 `SALE_NOT_STARTED`, 종료 후 `SALE_ENDED`(409). 시작 시각 정각부터 가능, 종료 시각 정각부터 불가. (2026-12-22 A/B 합의, #31)
 3. `quotaService.lockOrCreate(productId, userId)` — 한도 행 생성·잠금 (A)
 4. `quotaService.addWaiting(productId, userId, quantity)` — 한도 검증 및 대기 수량 증가. 초과 시 `QuotaErrorCode.PURCHASE_LIMIT_EXCEEDED`(409) (A)
 5. `inventoryService.issueWaitlistSequence(productId)` — 대기 순번 발급 (A)

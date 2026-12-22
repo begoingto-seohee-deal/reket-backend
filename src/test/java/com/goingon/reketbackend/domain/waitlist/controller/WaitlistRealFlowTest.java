@@ -20,6 +20,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -54,9 +57,13 @@ class WaitlistRealFlowTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private Clock clock;
+
     private Long userId;
     private String bearer;
     private Long productId;
+    private Long eventId;
 
     @BeforeEach
     void setUp() {
@@ -73,11 +80,13 @@ class WaitlistRealFlowTest {
                 INSERT INTO stores (user_id, category_id, name, phone_number, business_registration_number)
                 VALUES (?, ?, '모찌 상점', '02-123-4567', '123-45-67890')""", seller.getUserId(), categoryId);
         Long storeId = lastInsertId();
+        // 판매 중인 이벤트. 날짜를 고정하면 실행 날짜에 따라 판매 기간 검증에 걸리므로 현재 시각 기준으로 만든다
+        LocalDateTime now = LocalDateTime.now(clock);
         jdbcTemplate.update("""
                 INSERT INTO sale_events (store_id, title, start_at, end_at, cancel_deadline_at, allocation_end_at)
-                VALUES (?, '모찌 이벤트', '2026-12-01 10:00', '2026-12-31 10:00', '2026-12-31 10:00', '2027-01-05 10:00')""",
-                storeId);
-        Long eventId = lastInsertId();
+                VALUES (?, '모찌 이벤트', ?, ?, ?, ?)""",
+                storeId, now.minusDays(1), now.plusDays(9), now.plusDays(9), now.plusDays(14));
+        eventId = lastInsertId();
         jdbcTemplate.update("INSERT INTO products (event_id, name, price, purchase_limit) VALUES (?, '블루베리 모찌', 3000, ?)",
                 eventId, PURCHASE_LIMIT);
         productId = lastInsertId();
@@ -229,5 +238,37 @@ class WaitlistRealFlowTest {
         jdbcTemplate.update("""
                 INSERT INTO waitlists (user_id, product_id, queue_sequence, requested_quantity, remaining_quantity, idempotency_key)
                 VALUES (?, ?, ?, 1, 1, ?)""", userId, productId, queueSequence, idempotencyKey);
+    }
+
+    @Test
+    @DisplayName("판매 시작 전이면 409 SALE_NOT_STARTED이고 한도 행·순번을 만들지 않는다")
+    void saleNotStarted() throws Exception {
+        LocalDateTime now = LocalDateTime.now(clock);
+        jdbcTemplate.update("UPDATE sale_events SET start_at = ? WHERE event_id = ?", now.plusHours(1), eventId);
+
+        apply("before-start", 2)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SALE_NOT_STARTED"));
+
+        assertThat(nextSequence()).isEqualTo(1L);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM user_product_quotas WHERE product_id = ?", Integer.class, productId)).isZero();
+    }
+
+    @Test
+    @DisplayName("판매 종료 후면 409 SALE_ENDED, 종료 전에 신청한 대기의 같은 키 재요청은 200으로 재응답한다")
+    void saleEnded() throws Exception {
+        applyAndGetId("before-end", 2);
+        LocalDateTime now = LocalDateTime.now(clock);
+        jdbcTemplate.update("UPDATE sale_events SET start_at = ?, end_at = ? WHERE event_id = ?",
+                now.minusDays(9), now.minusMinutes(1), eventId);
+
+        apply("after-end", 1)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SALE_ENDED"));
+        apply("before-end", 2).andExpect(status().isOk());
+
+        assertThat(nextSequence()).isEqualTo(2L);
+        assertThat(waitingQuantity()).isEqualTo(2);
     }
 }

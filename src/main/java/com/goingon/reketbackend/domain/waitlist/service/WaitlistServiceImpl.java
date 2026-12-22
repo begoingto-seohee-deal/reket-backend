@@ -1,7 +1,10 @@
 package com.goingon.reketbackend.domain.waitlist.service;
 
+import com.goingon.reketbackend.domain.event.dto.response.EventDetailResponse;
+import com.goingon.reketbackend.domain.event.service.EventService;
 import com.goingon.reketbackend.domain.inventory.service.InventoryService;
 import com.goingon.reketbackend.domain.inventory.service.InventoryService.StockSnapshot;
+import com.goingon.reketbackend.domain.product.service.ProductService;
 import com.goingon.reketbackend.domain.quota.service.QuotaService;
 import com.goingon.reketbackend.domain.waitlist.dto.request.WaitlistApplyRequest;
 import com.goingon.reketbackend.domain.waitlist.dto.request.WaitlistSearchRequest;
@@ -17,6 +20,8 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -34,6 +39,9 @@ public class WaitlistServiceImpl implements WaitlistService {
     private final WaitlistMapper waitlistMapper;
     private final InventoryService inventoryService;
     private final QuotaService quotaService;
+    private final ProductService productService;
+    private final EventService eventService;
+    private final Clock clock;
 
     /**
      * 대기 신청. 호출 순서는 2026-12-18 A/B 합의를 따른다.
@@ -45,9 +53,6 @@ public class WaitlistServiceImpl implements WaitlistService {
         Long productId = request.productId();
         int quantity = request.quantity();
 
-        // TODO: 판매 종료 후 신규 대기 신청 금지 (POL-END-002)
-        //  ProductService.getProductInfo(productId)로 eventId를 얻고 EventService.getEventDetail(eventId)의 endAt과 비교 (#16)
-
         // 1. 상품 재고 행 잠금 (상품 단위 직렬화)
         StockSnapshot stock = inventoryService.lockByProductId(productId);
 
@@ -57,16 +62,20 @@ public class WaitlistServiceImpl implements WaitlistService {
             return replay(existing.get(), productId, quantity);
         }
 
-        // 3. 대기 신청 가능 여부: 구매 가능 재고로 신청 수량을 채울 수 없을 때만 (POL-WAIT-001)
+        // 3. 판매 기간 검증. 멱등 재요청은 위에서 기간과 무관하게 재응답한다. (종료 직전 신청의 재시도 보호)
+        //    상품 공유 잠금(inventories → products)으로 삭제와 경쟁하지 않고, 삭제된 상품이면 PRODUCT_NOT_FOUND
+        validateSalePeriod(productService.getEventIdForShare(productId));
+
+        // 4. 대기 신청 가능 여부: 구매 가능 재고로 신청 수량을 채울 수 없을 때만 (POL-WAIT-001)
         if (stock.availableStock() >= quantity) {
             throw new BusinessException(WaitlistErrorCode.STOCK_AVAILABLE_FOR_PURCHASE);
         }
 
-        // 4. 한도 검증 및 대기 수량 증가
+        // 5. 한도 검증 및 대기 수량 증가
         quotaService.lockOrCreate(productId, userId);
         quotaService.addWaiting(productId, userId, quantity);
 
-        // 5. 순번 발급 후 저장
+        // 6. 순번 발급 후 저장
         long queueSequence = inventoryService.issueWaitlistSequence(productId);
         Waitlist waitlist = Waitlist.create(userId, productId, queueSequence, quantity, idempotencyKey);
         try {
@@ -77,6 +86,22 @@ public class WaitlistServiceImpl implements WaitlistService {
 
         // 자기 트랜잭션의 INSERT는 조회된다. created_at 등 DB 기본값을 응답에 담는다.
         return new WaitlistApplyResult(WaitlistResponse.from(findWaitlist(waitlist.getWaitlistId())), true);
+    }
+
+    /**
+     * 판매 기간 안에서만 대기 신청을 받는다. 시작 시각 정각부터 가능, 종료 시각 정각부터 불가. (POL-ORD-001과 같은 경계)
+     * - 판매 시작 전: 구매가 불가능한 시점의 대기는 판매 시작 전 상품 수정(한도·초기 재고·삭제)과 어긋난다. (12/22 A 합의)
+     * - 판매 종료 후: 신규·추가 수량 대기 신청 금지 (POL-END-002)
+     */
+    private void validateSalePeriod(Long eventId) {
+        EventDetailResponse event = eventService.getEventDetail(eventId);
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (now.isBefore(event.getStartAt())) {
+            throw new BusinessException(WaitlistErrorCode.SALE_NOT_STARTED);
+        }
+        if (!now.isBefore(event.getEndAt())) {
+            throw new BusinessException(WaitlistErrorCode.SALE_ENDED);
+        }
     }
 
     /**
