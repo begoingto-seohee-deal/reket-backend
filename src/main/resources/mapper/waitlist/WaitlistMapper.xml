@@ -57,6 +57,15 @@
         WHERE waitlist_id = #{waitlistId}
     </select>
 
+    <!-- 재고 잠금 이후 최신 상태 재검증용 잠금 읽기 -->
+    <select id="findByIdForUpdate"
+            resultType="Waitlist">
+        SELECT <include refid="waitlistColumns"/>
+        FROM waitlists
+        WHERE waitlist_id = #{waitlistId}
+        FOR UPDATE
+    </select>
+
     <select id="findByUserIdAndIdempotencyKey"
             resultType="Waitlist">
         SELECT <include refid="waitlistColumns"/>

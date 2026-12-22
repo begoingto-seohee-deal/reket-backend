@@ -132,15 +132,23 @@ public class WaitlistServiceImpl implements WaitlistService {
         }
 
         inventoryService.lockByProductId(waitlist.getProductId());
-        quotaService.releaseWaiting(waitlist.getProductId(), userId, currentRemaining - newQuantity);
 
-        // 조회 후 잠금 사이에 배정·취소로 바뀌었으면 0건 → 예외로 한도 복구까지 롤백
-        if (waitlistMapper.updateRemainingQuantity(waitlistId, currentRemaining, newQuantity) == 0) {
+        // 잠금을 기다리는 동안 배정·취소·감소로 바뀌었을 수 있다. 최신 상태로 다시 검증한다.
+        Waitlist locked = lockChangeableWaitlist(waitlistId);
+        int lockedRemaining = locked.getRemainingQuantity();
+        if (newQuantity >= lockedRemaining) {
+            throw new BusinessException(WaitlistErrorCode.INVALID_DECREASE_QUANTITY);
+        }
+
+        quotaService.releaseWaiting(locked.getProductId(), userId, lockedRemaining - newQuantity);
+
+        // 행 잠금 아래라 0건은 정상 흐름에서 생기지 않는다. 생기면 예외로 한도 복구까지 롤백
+        if (waitlistMapper.updateRemainingQuantity(waitlistId, lockedRemaining, newQuantity) == 0) {
             throw new BusinessException(WaitlistErrorCode.WAITLIST_CONCURRENTLY_MODIFIED);
         }
 
-        waitlist.decreaseRemaining(newQuantity);
-        return WaitlistResponse.from(waitlist);
+        locked.decreaseRemaining(newQuantity);
+        return WaitlistResponse.from(locked);
     }
 
     /**
@@ -150,12 +158,17 @@ public class WaitlistServiceImpl implements WaitlistService {
     @Transactional
     public void cancel(Long userId, Long waitlistId) {
         Waitlist waitlist = findChangeableWaitlist(waitlistId, userId);
-        int currentRemaining = waitlist.getRemainingQuantity();
 
         inventoryService.lockByProductId(waitlist.getProductId());
-        quotaService.releaseWaiting(waitlist.getProductId(), userId, currentRemaining);
 
-        if (waitlistMapper.cancel(waitlistId, currentRemaining) == 0) {
+        // 잠금을 기다리는 동안 이미 취소·배정됐을 수 있다. 최신 상태로 다시 검증한다.
+        Waitlist locked = lockChangeableWaitlist(waitlistId);
+        int lockedRemaining = locked.getRemainingQuantity();
+
+        quotaService.releaseWaiting(locked.getProductId(), userId, lockedRemaining);
+
+        // 행 잠금 아래라 0건은 정상 흐름에서 생기지 않는다. 생기면 예외로 한도 복구까지 롤백
+        if (waitlistMapper.cancel(waitlistId, lockedRemaining) == 0) {
             throw new BusinessException(WaitlistErrorCode.WAITLIST_CONCURRENTLY_MODIFIED);
         }
     }
@@ -183,14 +196,34 @@ public class WaitlistServiceImpl implements WaitlistService {
     /**
      * 수량 감소·취소가 가능한 대기: 본인 것, ACTIVE, 미배정 수량 있음.
      */
+    /**
+     * 잠금 전 사전 검증. 명백히 바꿀 수 없는 요청은 재고 잠금을 잡지 않고 바로 거절한다.
+     * 이 조회는 트랜잭션의 스냅샷이라 잠금 이후 판단에는 쓰지 않는다. (lockChangeableWaitlist로 다시 읽는다)
+     */
     private Waitlist findChangeableWaitlist(Long waitlistId, Long userId) {
         Waitlist waitlist = findOwnedWaitlist(waitlistId, userId);
+        validateChangeable(waitlist);
+        return waitlist;
+    }
+
+    /**
+     * 재고 잠금 이후 대기 행을 FOR UPDATE로 다시 읽어 최신 상태를 검증한다.
+     * REPEATABLE READ에서 일반 SELECT는 처음 읽은 스냅샷을 계속 보므로, 잠금 읽기로 커밋된 최신 값을 본다.
+     * 잠금 순서: inventories → waitlists → user_product_quotas (대기 변경 예외, transaction-policy.md)
+     */
+    private Waitlist lockChangeableWaitlist(Long waitlistId) {
+        Waitlist waitlist = waitlistMapper.findByIdForUpdate(waitlistId)
+                .orElseThrow(() -> new BusinessException(WaitlistErrorCode.WAITLIST_NOT_FOUND));
+        validateChangeable(waitlist);
+        return waitlist;
+    }
+
+    private static void validateChangeable(Waitlist waitlist) {
         if (!waitlist.isActive()) {
             throw new BusinessException(WaitlistErrorCode.WAITLIST_NOT_ACTIVE);
         }
         if (waitlist.getRemainingQuantity() == 0) {
             throw new BusinessException(WaitlistErrorCode.NO_REMAINING_QUANTITY);
         }
-        return waitlist;
     }
 }

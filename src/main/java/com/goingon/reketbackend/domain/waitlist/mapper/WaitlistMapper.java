@@ -15,6 +15,11 @@ public interface WaitlistMapper {
 
     Optional<Waitlist> findById(@Param("waitlistId") Long waitlistId);
 
+    /**
+     * 잠금 읽기(FOR UPDATE). 재고 잠금 이후 최신 상태 재검증용. 일반 조회와 달리 스냅샷이 아닌 커밋된 최신 값을 읽는다.
+     */
+    Optional<Waitlist> findByIdForUpdate(@Param("waitlistId") Long waitlistId);
+
     Optional<Waitlist> findByUserIdAndIdempotencyKey(@Param("userId") Long userId,
                                                      @Param("idempotencyKey") String idempotencyKey);
 

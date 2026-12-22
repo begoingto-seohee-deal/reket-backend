@@ -217,9 +217,11 @@ class WaitlistServiceImplTest {
     class Decrease {
 
         @Test
-        @DisplayName("재고 잠금 → 줄인 만큼 한도 복구 → 조건부 수량 변경 순서로 처리하고 순번은 유지한다")
+        @DisplayName("재고 잠금 → 대기 행 잠금 재조회 → 줄인 만큼 한도 복구 → 조건부 수량 변경 순서로 처리하고 순번은 유지한다")
         void decrease() {
             given(waitlistMapper.findById(WAITLIST_ID))
+                    .willReturn(Optional.of(waitlist(USER_ID, 5, 5, WaitlistStatus.ACTIVE)));
+            given(waitlistMapper.findByIdForUpdate(WAITLIST_ID))
                     .willReturn(Optional.of(waitlist(USER_ID, 5, 5, WaitlistStatus.ACTIVE)));
             given(waitlistMapper.updateRemainingQuantity(WAITLIST_ID, 5, 2)).willReturn(1);
 
@@ -227,6 +229,7 @@ class WaitlistServiceImplTest {
 
             InOrder order = inOrder(inventoryService, quotaService, waitlistMapper);
             order.verify(inventoryService).lockByProductId(PRODUCT_ID);
+            order.verify(waitlistMapper).findByIdForUpdate(WAITLIST_ID);
             order.verify(quotaService).releaseWaiting(PRODUCT_ID, USER_ID, 3);
             order.verify(waitlistMapper).updateRemainingQuantity(WAITLIST_ID, 5, 2);
             assertThat(response.remainingQuantity()).isEqualTo(2);
@@ -246,14 +249,30 @@ class WaitlistServiceImplTest {
         }
 
         @Test
-        @DisplayName("조회 후 잠금 사이에 바뀌어 0건이면 WAITLIST_CONCURRENTLY_MODIFIED (한도 복구까지 롤백)")
+        @DisplayName("조건부 수량 변경이 0건이면 WAITLIST_CONCURRENTLY_MODIFIED (한도 복구까지 롤백)")
         void concurrentlyModified() {
             given(waitlistMapper.findById(WAITLIST_ID))
+                    .willReturn(Optional.of(waitlist(USER_ID, 5, 5, WaitlistStatus.ACTIVE)));
+            given(waitlistMapper.findByIdForUpdate(WAITLIST_ID))
                     .willReturn(Optional.of(waitlist(USER_ID, 5, 5, WaitlistStatus.ACTIVE)));
             given(waitlistMapper.updateRemainingQuantity(WAITLIST_ID, 5, 2)).willReturn(0);
 
             assertErrorCode(() -> waitlistService.decreaseQuantity(USER_ID, WAITLIST_ID, 2),
                     WaitlistErrorCode.WAITLIST_CONCURRENTLY_MODIFIED);
+        }
+
+        @Test
+        @DisplayName("잠금을 기다리는 동안 미배정 수량이 줄었으면 최신 값 기준으로 INVALID_DECREASE_QUANTITY이고 한도를 건드리지 않는다")
+        void remainingChangedWhileWaiting() {
+            given(waitlistMapper.findById(WAITLIST_ID))
+                    .willReturn(Optional.of(waitlist(USER_ID, 5, 5, WaitlistStatus.ACTIVE)));
+            given(waitlistMapper.findByIdForUpdate(WAITLIST_ID))
+                    .willReturn(Optional.of(waitlist(USER_ID, 5, 2, WaitlistStatus.ACTIVE)));
+
+            assertErrorCode(() -> waitlistService.decreaseQuantity(USER_ID, WAITLIST_ID, 2),
+                    WaitlistErrorCode.INVALID_DECREASE_QUANTITY);
+            verifyNoInteractions(quotaService);
+            verify(waitlistMapper, never()).updateRemainingQuantity(anyLong(), anyInt(), anyInt());
         }
 
         @Test
@@ -289,9 +308,11 @@ class WaitlistServiceImplTest {
     class Cancel {
 
         @Test
-        @DisplayName("재고 잠금 → 미배정 수량만큼 한도 복구 → 조건부 취소 순서로 처리한다")
+        @DisplayName("재고 잠금 → 대기 행 잠금 재조회 → 미배정 수량만큼 한도 복구 → 조건부 취소 순서로 처리한다")
         void cancel() {
             given(waitlistMapper.findById(WAITLIST_ID))
+                    .willReturn(Optional.of(waitlist(USER_ID, 5, 4, WaitlistStatus.ACTIVE)));
+            given(waitlistMapper.findByIdForUpdate(WAITLIST_ID))
                     .willReturn(Optional.of(waitlist(USER_ID, 5, 4, WaitlistStatus.ACTIVE)));
             given(waitlistMapper.cancel(WAITLIST_ID, 4)).willReturn(1);
 
@@ -299,19 +320,36 @@ class WaitlistServiceImplTest {
 
             InOrder order = inOrder(inventoryService, quotaService, waitlistMapper);
             order.verify(inventoryService).lockByProductId(PRODUCT_ID);
+            order.verify(waitlistMapper).findByIdForUpdate(WAITLIST_ID);
             order.verify(quotaService).releaseWaiting(PRODUCT_ID, USER_ID, 4);
             order.verify(waitlistMapper).cancel(WAITLIST_ID, 4);
         }
 
         @Test
-        @DisplayName("동시에 바뀌어 0건이면 WAITLIST_CONCURRENTLY_MODIFIED")
+        @DisplayName("조건부 취소가 0건이면 WAITLIST_CONCURRENTLY_MODIFIED")
         void concurrentlyModified() {
             given(waitlistMapper.findById(WAITLIST_ID))
+                    .willReturn(Optional.of(waitlist(USER_ID, 5, 4, WaitlistStatus.ACTIVE)));
+            given(waitlistMapper.findByIdForUpdate(WAITLIST_ID))
                     .willReturn(Optional.of(waitlist(USER_ID, 5, 4, WaitlistStatus.ACTIVE)));
             given(waitlistMapper.cancel(WAITLIST_ID, 4)).willReturn(0);
 
             assertErrorCode(() -> waitlistService.cancel(USER_ID, WAITLIST_ID),
                     WaitlistErrorCode.WAITLIST_CONCURRENTLY_MODIFIED);
+        }
+
+        @Test
+        @DisplayName("잠금을 기다리는 동안 이미 취소됐으면 WAITLIST_NOT_ACTIVE이고 한도를 다시 복구하지 않는다")
+        void alreadyCancelledWhileWaiting() {
+            given(waitlistMapper.findById(WAITLIST_ID))
+                    .willReturn(Optional.of(waitlist(USER_ID, 5, 4, WaitlistStatus.ACTIVE)));
+            given(waitlistMapper.findByIdForUpdate(WAITLIST_ID))
+                    .willReturn(Optional.of(waitlist(USER_ID, 5, 0, WaitlistStatus.CANCELLED)));
+
+            assertErrorCode(() -> waitlistService.cancel(USER_ID, WAITLIST_ID),
+                    WaitlistErrorCode.WAITLIST_NOT_ACTIVE);
+            verifyNoInteractions(quotaService);
+            verify(waitlistMapper, never()).cancel(anyLong(), anyInt());
         }
 
         @Test
