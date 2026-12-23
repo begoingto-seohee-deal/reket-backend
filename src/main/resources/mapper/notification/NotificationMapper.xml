@@ -80,4 +80,13 @@
         WHERE user_id = #{userId}
         AND read_at IS NULL
     </update>
+
+    <!-- idx_notifications_user_read (user_id, read_at): 인덱스만 읽고 센다 -->
+    <select id="countUnreadByUserId"
+            resultType="long">
+        SELECT COUNT(*)
+        FROM notifications
+        WHERE user_id = #{userId}
+        AND read_at IS NULL
+    </select>
 </mapper>

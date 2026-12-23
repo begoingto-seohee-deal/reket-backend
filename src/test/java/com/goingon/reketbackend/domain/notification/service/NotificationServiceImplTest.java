@@ -111,6 +111,14 @@ class NotificationServiceImplTest {
     }
 
     @Test
+    @DisplayName("안 읽은 개수는 내 안 읽은 알림 수를 그대로 돌려준다")
+    void unreadCount() {
+        given(notificationMapper.countUnreadByUserId(OWNER)).willReturn(4L);
+
+        assertThat(notificationService.getUnreadCount(OWNER).count()).isEqualTo(4L);
+    }
+
+    @Test
     @DisplayName("전체 읽음은 현재 시각으로 내 안 읽은 알림을 읽음 처리하고 새로 읽은 개수를 준다")
     void readAll() {
         given(notificationMapper.markAllRead(OWNER, NOW)).willReturn(3);

@@ -3,6 +3,7 @@ package com.goingon.reketbackend.domain.notification.service;
 import com.goingon.reketbackend.domain.notification.dto.request.NotificationSearchRequest;
 import com.goingon.reketbackend.domain.notification.dto.response.NotificationReadAllResponse;
 import com.goingon.reketbackend.domain.notification.dto.response.NotificationResponse;
+import com.goingon.reketbackend.domain.notification.dto.response.NotificationUnreadCountResponse;
 import com.goingon.reketbackend.domain.notification.entity.Notification;
 import com.goingon.reketbackend.domain.notification.exception.NotificationErrorCode;
 import com.goingon.reketbackend.domain.notification.mapper.NotificationMapper;
@@ -57,6 +58,12 @@ public class NotificationServiceImpl implements NotificationService {
             throw new IllegalStateException("잠금 아래에서 알림 읽음 상태가 바뀌었습니다. notificationId=" + notificationId);
         }
         return NotificationResponse.from(notification);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public NotificationUnreadCountResponse getUnreadCount(Long userId) {
+        return new NotificationUnreadCountResponse(notificationMapper.countUnreadByUserId(userId));
     }
 
     @Override

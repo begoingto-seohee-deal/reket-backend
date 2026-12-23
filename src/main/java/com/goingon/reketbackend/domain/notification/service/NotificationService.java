@@ -3,6 +3,7 @@ package com.goingon.reketbackend.domain.notification.service;
 import com.goingon.reketbackend.domain.notification.dto.request.NotificationSearchRequest;
 import com.goingon.reketbackend.domain.notification.dto.response.NotificationReadAllResponse;
 import com.goingon.reketbackend.domain.notification.dto.response.NotificationResponse;
+import com.goingon.reketbackend.domain.notification.dto.response.NotificationUnreadCountResponse;
 import com.goingon.reketbackend.global.response.PageResponse;
 
 import java.time.LocalDateTime;
@@ -26,6 +27,11 @@ public interface NotificationService {
      * 이미 읽은 알림은 그대로 성공하고 처음 읽은 시각을 유지한다(멱등).
      */
     NotificationResponse read(Long userId, Long notificationId);
+
+    /**
+     * 안 읽은 알림 수. 헤더 배지용 (WBS 6.21).
+     */
+    NotificationUnreadCountResponse getUnreadCount(Long userId);
 
     /**
      * 내 안 읽은 알림을 모두 읽음 처리하고 새로 읽은 개수를 돌려준다.

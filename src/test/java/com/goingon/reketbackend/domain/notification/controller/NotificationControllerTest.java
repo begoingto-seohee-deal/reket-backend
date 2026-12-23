@@ -66,6 +66,7 @@ class NotificationControllerTest {
 
         mockMvc.perform(get("/api/v1/users/me/notifications")).andExpect(status().isUnauthorized());
         mockMvc.perform(patch("/api/v1/users/me/notifications/read-all")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/users/me/notifications/unread-count")).andExpect(status().isUnauthorized());
         mockMvc.perform(patch("/api/v1/notifications/{id}/read", id))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
@@ -174,6 +175,33 @@ class NotificationControllerTest {
         mockMvc.perform(patch("/api/v1/users/me/notifications/read-all").header(HttpHeaders.AUTHORIZATION, ownerBearer))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.readCount").value(0));
+    }
+
+    @Test
+    @DisplayName("안 읽은 개수는 내 알림 중 read_at이 없는 것만 세고, 읽음·전체 읽음을 하면 줄어든다")
+    void unreadCount() throws Exception {
+        Long unread1 = insertNotification(owner, BASE, null);
+        insertNotification(owner, BASE.plusMinutes(1), null);
+        insertNotification(owner, BASE.plusMinutes(2), null);
+        insertNotification(owner, BASE.plusMinutes(3), BASE.plusMinutes(10));      // 이미 읽음
+        insertNotification(createUser("noti-api-count@reket.com"), BASE, null);  // 남의 알림
+
+        assertUnreadCount(ownerBearer, 3);
+        assertUnreadCount(otherBearer, 0);
+
+        mockMvc.perform(patch("/api/v1/notifications/{id}/read", unread1).header(HttpHeaders.AUTHORIZATION, ownerBearer))
+                .andExpect(status().isOk());
+        assertUnreadCount(ownerBearer, 2);
+
+        mockMvc.perform(patch("/api/v1/users/me/notifications/read-all").header(HttpHeaders.AUTHORIZATION, ownerBearer))
+                .andExpect(status().isOk());
+        assertUnreadCount(ownerBearer, 0);
+    }
+
+    private void assertUnreadCount(String bearer, long expected) throws Exception {
+        mockMvc.perform(get("/api/v1/users/me/notifications/unread-count").header(HttpHeaders.AUTHORIZATION, bearer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.count").value(expected));
     }
 
     // ---- 도구 ----
