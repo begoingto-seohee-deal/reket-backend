@@ -15,6 +15,7 @@ import java.util.List;
 
 /**
  * 재고·구매 한도 대사 Job (WBS 8.13~8.15, #121). 상품을 100개씩 읽어 비교하고, 어긋난 것을 ERROR 로그로 남긴다.
+ * 보류 재고(pending_stock)는 비교할 원본 데이터가 없어 대사하지 않는다.
  * 실행 이력은 메모리에만 둔다(spring-boot-starter-batch 기본값). 이력 저장·재시작에는 Spring Batch 테이블이 필요하다.
  */
 @Slf4j

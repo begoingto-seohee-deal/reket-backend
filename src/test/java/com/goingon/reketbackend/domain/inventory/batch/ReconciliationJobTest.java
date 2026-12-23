@@ -1,5 +1,6 @@
 package com.goingon.reketbackend.domain.inventory.batch;
 
+import com.goingon.reketbackend.domain.allocation.service.AllocationService;
 import com.goingon.reketbackend.domain.inventory.dto.QuotaMismatch;
 import com.goingon.reketbackend.domain.inventory.dto.StockMismatch;
 import com.goingon.reketbackend.domain.inventory.scheduler.ReconciliationScheduler;
@@ -15,6 +16,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -43,6 +46,8 @@ class ReconciliationJobTest extends InventoryQuotaFixture {
     private OrderService orderService;
     @Autowired
     private WaitlistService waitlistService;
+    @Autowired
+    private AllocationService allocationService;
     @Autowired
     private Clock clock;
 
@@ -75,6 +80,41 @@ class ReconciliationJobTest extends InventoryQuotaFixture {
         // 임시 확보 = 주문 1 + 배정 1, 확정 1, 대기 1
         assertStock(3, 0, 2, 1, 0);
         assertQuota(1, 2, 1);
+        assertNoMismatch();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"CONFIRMED", "REJECTED", "EXPIRED"})
+    @DisplayName("배정이 확정·거절·만료된 뒤에도 정상 데이터는 불일치가 없다")
+    void resolvedAllocationHasNoMismatch(String result) {
+        stock(productId, 2, 0, 0, 0);
+        long orderId = order(2);
+        waitlistService.apply(userId, new WaitlistApplyRequest(productId, 3), UUID.randomUUID().toString());
+        orderService.cancel(userId, orderId); // 돌아온 2개가 대기 3개 중 2개에 배정된다
+        assertQuota(0, 2, 1);
+        long allocationId = jdbc.queryForObject("SELECT allocation_id FROM stock_allocations "
+            + "JOIN waitlists USING (waitlist_id) WHERE product_id = ?", Long.class, productId);
+
+        switch (result) {
+            case "CONFIRMED" -> allocationService.confirm(userId, allocationId);
+            case "REJECTED" -> allocationService.reject(userId, allocationId);
+            default -> {
+                LocalDateTime now = LocalDateTime.now(clock);
+                jdbc.update("UPDATE stock_allocations SET allocated_at = ?, expires_at = ? WHERE allocation_id = ?",
+                    now.minusHours(4), now.minusHours(1), allocationId);
+                assertThat(allocationService.expire(allocationId)).isTrue();
+            }
+        }
+
+        assertThat(jdbc.queryForObject("SELECT status FROM stock_allocations WHERE allocation_id = ?",
+            String.class, allocationId)).isEqualTo(result);
+        if (result.equals("CONFIRMED")) {
+            assertStock(2, 0, 0, 2, 0);
+            assertQuota(2, 0, 1); // 못 받은 1개는 계속 대기한다
+        } else {
+            assertStock(2, 2, 0, 0, 0);
+            assertQuota(0, 0, 0); // 남은 대기도 함께 취소된다
+        }
         assertNoMismatch();
     }
 
