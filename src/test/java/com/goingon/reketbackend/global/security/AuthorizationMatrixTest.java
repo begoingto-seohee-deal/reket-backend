@@ -103,6 +103,7 @@ class AuthorizationMatrixTest {
     private Long waitlistId;
     private Long allocationId;
     private Long orderId;
+    private Long notificationId;
 
     /** HTTP 메서드, 경로, 본문(없으면 null), Idempotency-Key 필요 여부 */
     private record Endpoint(HttpMethod method, String path, String body, boolean idempotencyKey) {
@@ -155,6 +156,9 @@ class AuthorizationMatrixTest {
         orderService.create(buyer, eventId, new CreateOrderRequest(List.of(new OrderItemRequest(productId, 1))),
                 "authz-order");
         orderId = jdbcTemplate.queryForObject("SELECT order_id FROM orders WHERE user_id = ?", Long.class, buyer);
+        // 배정할 때 배정 알림이 함께 저장된다 (#60)
+        notificationId = jdbcTemplate.queryForObject(
+                "SELECT notification_id FROM notifications WHERE allocation_id = ?", Long.class, allocationId);
     }
 
     // ---- 표 ----
@@ -210,7 +214,8 @@ class AuthorizationMatrixTest {
                 Endpoint.of(HttpMethod.POST, "/api/v1/allocations/" + allocationId + "/reject"),
                 Endpoint.of(HttpMethod.GET, "/api/v1/orders/" + orderId),
                 Endpoint.of(HttpMethod.POST, "/api/v1/orders/" + orderId + "/confirm"),
-                Endpoint.of(HttpMethod.POST, "/api/v1/orders/" + orderId + "/cancel")
+                Endpoint.of(HttpMethod.POST, "/api/v1/orders/" + orderId + "/cancel"),
+                Endpoint.of(HttpMethod.PATCH, "/api/v1/notifications/" + notificationId + "/read")
         );
     }
 
@@ -228,7 +233,9 @@ class AuthorizationMatrixTest {
                 Endpoint.withKey(HttpMethod.POST, "/api/v1/waitlists",
                         "{\"productId\":%d,\"quantity\":1}".formatted(soldOutProductId)),
                 Endpoint.of(HttpMethod.GET, "/api/v1/users/me/waitlists"),
-                Endpoint.of(HttpMethod.GET, "/api/v1/users/me/allocations")
+                Endpoint.of(HttpMethod.GET, "/api/v1/users/me/allocations"),
+                Endpoint.of(HttpMethod.GET, "/api/v1/users/me/notifications"),
+                Endpoint.of(HttpMethod.PATCH, "/api/v1/users/me/notifications/read-all")
         );
     }
 
