@@ -12,6 +12,7 @@ import com.goingon.reketbackend.domain.inventory.service.InventoryService;
 import com.goingon.reketbackend.domain.inventory.service.InventoryService.ReleaseReason;
 import com.goingon.reketbackend.domain.inventory.service.InventoryService.StockSnapshot;
 import com.goingon.reketbackend.domain.product.service.ProductService;
+import com.goingon.reketbackend.domain.product.exception.ProductErrorCode;
 import com.goingon.reketbackend.domain.quota.service.QuotaService;
 import com.goingon.reketbackend.domain.waitlist.service.WaitlistService;
 import com.goingon.reketbackend.global.config.TimeConfig;
@@ -211,15 +212,15 @@ class AllocationResolveServiceTest {
         }
 
         @Test
-        @DisplayName("주문 생성이 실패하면 배정을 확정하지 않는다 (트랜잭션 롤백으로 RESERVED 유지)")
+        @DisplayName("주문 생성이 실패하면(예: 상점이 삭제돼 상품 조회 404) 배정을 확정하지 않는다 (트랜잭션 롤백으로 RESERVED 유지)")
         void orderCreationFails() {
             givenFound(reserved());
             givenLocked(reserved());
             given(waitlistOrderCreator.createWaitlistOrder(expectedCommand()))
-                    .willThrow(new BusinessException(AllocationErrorCode.ALLOCATION_CONFIRM_NOT_AVAILABLE));
+                    .willThrow(new BusinessException(ProductErrorCode.PRODUCT_NOT_FOUND));
 
             assertErrorCode(() -> allocationService.confirm(USER_ID, ALLOCATION_ID),
-                    AllocationErrorCode.ALLOCATION_CONFIRM_NOT_AVAILABLE);
+                    ProductErrorCode.PRODUCT_NOT_FOUND);
             verify(allocationMapper, never()).resolve(anyLong(), any(), any());
             verifyNoInteractions(waitlistService);
         }
