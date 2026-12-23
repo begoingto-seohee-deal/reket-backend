@@ -320,4 +320,10 @@ public class WaitlistServiceImpl implements WaitlistService {
             throw new BusinessException(WaitlistErrorCode.NO_REMAINING_QUANTITY);
         }
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean hasActiveWaitlist(Long userId) {
+        return waitlistMapper.countByUserId(userId, WaitlistStatus.ACTIVE) > 0;
+    }
 }

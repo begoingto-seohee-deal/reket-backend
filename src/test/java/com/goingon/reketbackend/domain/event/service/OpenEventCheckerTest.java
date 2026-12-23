@@ -43,11 +43,13 @@ class OpenEventCheckerTest extends InventoryQuotaFixture {
         "판매 예정,             2029-12-31T00:00:00,        true",
         "판매 중,               2030-01-01T12:00:00,        true",
         "판매 종료·재배정 가능, 2030-01-03T12:00:00,        true",
-        "마감 1µs 전,           2030-01-03T23:59:59.999999, true",
-        "마감 정각,             2030-01-04T00:00:00,        false",
-        "마감 후,               2030-01-04T00:00:01,        false"
+        "마감 정각(배정 확정 시간 남음), 2030-01-04T00:00:00,        true",
+        "마감 + 3시간(만료 정리 여유), 2030-01-04T03:00:00,        true",
+        "마감 + 3시간 10분 1µs 전,     2030-01-04T03:09:59.999999, true",
+        "마감 + 3시간 10분 정각,       2030-01-04T03:10:00,        false",
+        "그 이후,                      2030-01-04T03:10:01,        false"
     })
-    @DisplayName("재배정 마감 전까지는 끝나지 않은 이벤트로 본다")
+    @DisplayName("재배정 마감 + 3시간 10분(배정 확정 3시간 + 만료 정리 10분) 전까지는 끝나지 않은 이벤트로 본다")
     void openUntilAllocationEnd(String name, String now, boolean expected) {
         assertThat(hasOpenEventsAt(now, storeId)).isEqualTo(expected);
     }

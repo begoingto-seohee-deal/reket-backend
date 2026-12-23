@@ -17,6 +17,11 @@ public interface StoreService {
 
     List<StoreResponse> getMyStores(Long userId);
 
+    /**
+     * 삭제 안 된 상점이 있는지. 회원 탈퇴 전 확인용 (상점을 먼저 삭제해야 탈퇴할 수 있다).
+     */
+    boolean hasStores(Long userId);
+
     StoreResponse update(Long userId, Long storeId, StoreRequest request);
 
     void delete(Long userId, Long storeId);

@@ -60,6 +60,11 @@ public interface WaitlistService {
      */
     List<Long> findClosableProductIds(long afterProductId, int limit);
 
+    /**
+     * 진행 중(ACTIVE) 대기가 있는지. 회원 탈퇴 전 확인용 (탈퇴한 사용자에게 재고가 배정되어 묶이지 않게).
+     */
+    boolean hasActiveWaitlist(Long userId);
+
     record AllocationCandidate(Long waitlistId, Long userId, int remainingQuantity) {
     }
 }

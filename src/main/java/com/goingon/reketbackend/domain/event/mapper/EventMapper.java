@@ -30,7 +30,8 @@ public interface EventMapper {
     long countEvents(@Param("request")EventSearchRequest request,
                      @Param("now")LocalDateTime now);
 
+    // allocation_end_at이 openAfter보다 뒤인 이벤트가 있는지 (openAfter = now - 재배정 마감 뒤 여유)
     boolean existsOpenByStoreId(@Param("storeId") Long storeId,
-                                @Param("now") LocalDateTime now);
+                                @Param("openAfter") LocalDateTime openAfter);
 
 }

@@ -4,6 +4,7 @@ import com.goingon.reketbackend.domain.product.dto.request.CreateProductRequest;
 import com.goingon.reketbackend.domain.product.dto.request.UpdateProductRequest;
 import com.goingon.reketbackend.domain.product.dto.response.ProductDetailResponse;
 import com.goingon.reketbackend.domain.product.dto.response.ProductListResponse;
+import com.goingon.reketbackend.domain.product.dto.response.ProductStockStatusResponse;
 import com.goingon.reketbackend.domain.product.service.ProductService;
 import com.goingon.reketbackend.global.response.ApiResponse;
 import jakarta.validation.Valid;
@@ -43,6 +44,15 @@ public class ProductController {
         @PathVariable("eventId") Long eventId
     ) {
         return ok(productService.getProductsByEventId(eventId));
+    }
+
+    // 판매자용 재고 현황 조회 (상점 소유자만)
+    @GetMapping("/events/{eventId}/products/stocks")
+    public ApiResponse<List<ProductStockStatusResponse>> getStockStatuses(
+        @AuthenticationPrincipal Long userId,
+        @PathVariable("eventId") Long eventId
+    ) {
+        return ok(productService.getStockStatuses(userId, eventId));
     }
 
     // 상품 상세 조회

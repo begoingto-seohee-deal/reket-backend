@@ -3,6 +3,7 @@ package com.goingon.reketbackend.domain.product.mapper;
 import com.goingon.reketbackend.domain.product.dto.request.UpdateProductRequest;
 import com.goingon.reketbackend.domain.product.dto.response.ProductDetailResponse;
 import com.goingon.reketbackend.domain.product.dto.response.ProductListResponse;
+import com.goingon.reketbackend.domain.product.dto.response.ProductStockStatusResponse;
 import com.goingon.reketbackend.domain.product.entity.Product;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -21,6 +22,9 @@ public interface ProductMapper {
     Optional<Long> findEventIdForShare(@Param("productId") Long productId);
 
     List<ProductListResponse> findByEventId(@Param("eventId") Long eventId);
+
+    // 판매자용 상품별 재고 현황 조회
+    List<ProductStockStatusResponse> findStockStatusesByEventId(@Param("eventId") Long eventId);
 
     // 상품 수정 및 삭제를 위한 배타적 잠금
     Optional<Product> findByIdForUpdate(@Param("productId") Long productId);

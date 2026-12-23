@@ -225,6 +225,12 @@ public class AllocationServiceImpl implements AllocationService {
         return allocationMapper.findExpiredIds(LocalDateTime.now(clock), afterAllocationId, limit);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public boolean hasReservedAllocation(Long userId) {
+        return allocationMapper.countByUserId(userId, AllocationStatus.RESERVED) > 0;
+    }
+
     /**
      * 거절·만료 공통 (재고·배정 행을 잠근 뒤 호출):
      * 정합성 검사(POL-ALC-016) → hold → pending, 한도 held 반환, 배정 종료
