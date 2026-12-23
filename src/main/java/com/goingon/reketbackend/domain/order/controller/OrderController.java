@@ -6,6 +6,7 @@ import com.goingon.reketbackend.domain.order.dto.response.CreateOrderResponse;
 import com.goingon.reketbackend.domain.order.dto.response.CreateOrderResult;
 import com.goingon.reketbackend.domain.order.dto.response.OrderDetailResponse;
 import com.goingon.reketbackend.domain.order.dto.response.OrderSummaryResponse;
+import com.goingon.reketbackend.domain.order.dto.response.SellerOrderResponse;
 import com.goingon.reketbackend.domain.order.exception.OrderErrorCode;
 import com.goingon.reketbackend.domain.order.service.OrderService;
 import com.goingon.reketbackend.domain.order.service.WaitlistOrderCreatorImpl;
@@ -67,6 +68,15 @@ public class OrderController {
             @AuthenticationPrincipal Long userId,
             @Valid @ModelAttribute OrderSearchRequest request) {
         return ResponseEntity.ok(ApiResponse.ok(orderService.getMyOrders(userId, request)));
+    }
+
+    // 판매자용 이벤트 주문 목록 (상점 소유자만)
+    @GetMapping("/api/v1/events/{eventId}/orders")
+    public ResponseEntity<ApiResponse<PageResponse<SellerOrderResponse>>> getEventOrders(
+            @AuthenticationPrincipal Long userId,
+            @PathVariable Long eventId,
+            @Valid @ModelAttribute OrderSearchRequest request) {
+        return ResponseEntity.ok(ApiResponse.ok(orderService.getEventOrders(userId, eventId, request)));
     }
 
     @GetMapping("/api/v1/orders/{orderId}")

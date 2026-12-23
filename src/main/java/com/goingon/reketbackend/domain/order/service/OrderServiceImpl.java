@@ -14,6 +14,7 @@ import com.goingon.reketbackend.domain.order.dto.response.OrderDetailResponse;
 import com.goingon.reketbackend.domain.order.dto.response.OrderItemResponse;
 import com.goingon.reketbackend.domain.order.dto.response.OrderSummaryResponse;
 import com.goingon.reketbackend.domain.order.dto.response.ReservedItemResponse;
+import com.goingon.reketbackend.domain.order.dto.response.SellerOrderResponse;
 import com.goingon.reketbackend.domain.order.entity.Order;
 import com.goingon.reketbackend.domain.order.entity.OrderItem;
 import com.goingon.reketbackend.domain.order.entity.OrderStatus;
@@ -24,6 +25,7 @@ import com.goingon.reketbackend.domain.order.mapper.OrderMapper;
 import com.goingon.reketbackend.domain.product.dto.response.ProductDetailResponse;
 import com.goingon.reketbackend.domain.product.service.ProductService;
 import com.goingon.reketbackend.domain.quota.service.QuotaService;
+import com.goingon.reketbackend.domain.store.service.StoreService;
 import com.goingon.reketbackend.global.exception.BusinessException;
 import com.goingon.reketbackend.global.response.PageResponse;
 import lombok.RequiredArgsConstructor;
@@ -38,7 +40,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -48,6 +52,7 @@ public class OrderServiceImpl implements OrderService {
 
     private final OrderMapper orderMapper;
     private final EventService eventService;
+    private final StoreService storeService;
     private final ProductService productService;
     private final InventoryService inventoryService;
     private final QuotaService quotaService;
@@ -277,6 +282,34 @@ public class OrderServiceImpl implements OrderService {
         return PageResponse.of(content, request.page(), request.size(), total);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public PageResponse<SellerOrderResponse> getEventOrders(Long userId, Long eventId, OrderSearchRequest request) {
+        EventDetailResponse event = eventService.getEventDetail(eventId);
+        storeService.validateOwner(event.getStoreId(), userId);
+
+        LocalDateTime now = LocalDateTime.now(clock);
+        long total = orderMapper.countByEventId(eventId, request, now);
+        List<Order> orders = total == 0 ? List.of() : orderMapper.findByEventId(eventId, request, now);
+        return PageResponse.of(toSellerOrders(orders, now), request.page(), request.size(), total);
+    }
+
+    // 주문마다 상품을 따로 조회하지 않고 한 페이지 분량을 한 번에 읽는다.
+    private List<SellerOrderResponse> toSellerOrders(List<Order> orders, LocalDateTime now) {
+        if (orders.isEmpty()) {
+            return List.of();
+        }
+        List<Long> orderIds = orders.stream().map(Order::getOrderId).toList();
+        Map<Long, List<OrderItemResponse>> itemsByOrderId = orderMapper.findItemsByOrderIds(orderIds).stream()
+            .collect(Collectors.groupingBy(OrderItem::getOrderId,
+                Collectors.mapping(OrderServiceImpl::toItemResponse, Collectors.toList())));
+        return orders.stream()
+            .map(order -> new SellerOrderResponse(order.getOrderId(), order.getOrderType(), order.displayStatus(now),
+                order.getTotalPrice(), order.getReservedAt(), order.getExpiresAt(), order.getConfirmedAt(),
+                order.getCancelledAt(), itemsByOrderId.getOrDefault(order.getOrderId(), List.of())))
+            .toList();
+    }
+
     private Order loadOwnedOrder(Long userId, Long orderId) {
         Order order = orderMapper.findById(orderId)
             .orElseThrow(() -> new BusinessException(OrderErrorCode.ORDER_NOT_FOUND));
@@ -362,12 +395,16 @@ public class OrderServiceImpl implements OrderService {
 
     private static OrderDetailResponse toDetail(Order order, List<OrderItem> items, LocalDateTime now) {
         List<OrderItemResponse> itemResponses = items.stream()
-            .map(item -> new OrderItemResponse(item.getOrderItemId(), item.getProductId(), item.getProductName(),
-                item.getUnitPrice(), item.getQuantity()))
+            .map(OrderServiceImpl::toItemResponse)
             .toList();
         return new OrderDetailResponse(order.getOrderId(), order.getEventId(), order.getEventTitle(),
             order.getOrderType(), order.displayStatus(now), order.getTotalPrice(), order.getReservedAt(),
             order.getExpiresAt(), order.getConfirmedAt(), order.getCancelledAt(), order.getCancelDeadlineAt(),
             itemResponses);
+    }
+
+    private static OrderItemResponse toItemResponse(OrderItem item) {
+        return new OrderItemResponse(item.getOrderItemId(), item.getProductId(), item.getProductName(),
+            item.getUnitPrice(), item.getQuantity());
     }
 }

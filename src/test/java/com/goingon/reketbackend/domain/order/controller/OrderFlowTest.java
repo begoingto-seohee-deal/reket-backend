@@ -53,6 +53,7 @@ class OrderFlowTest {
     private Long userId;
     private String bearer;
     private String otherBearer;
+    private String sellerBearer;
     private Long storeId;
     private Long eventId;
     private Long blueberryId; // 재고 2, 한도 5, 3000원
@@ -69,6 +70,7 @@ class OrderFlowTest {
         userId = buyer.getUserId();
         bearer = "Bearer " + jwtProvider.createAccessToken(userId);
         otherBearer = "Bearer " + jwtProvider.createAccessToken(other.getUserId());
+        sellerBearer = "Bearer " + jwtProvider.createAccessToken(seller.getUserId());
 
         jdbc.update("INSERT INTO categories (name) VALUES ('주문 흐름 카테고리')");
         Long categoryId = lastInsertId();
@@ -323,7 +325,80 @@ class OrderFlowTest {
             .andExpect(status().isBadRequest());
     }
 
+    @Test
+    @DisplayName("판매자 주문 목록: 자기 이벤트 주문만 최신순으로 상품과 함께 보이고 구매자 정보는 없다")
+    void eventOrders() throws Exception {
+        long first = createKeyedOrder("key-a", item(strawberryId, 2), item(blueberryId, 1));
+        long second = createKeyedOrder("key-b", item(strawberryId, 1));
+        Long otherEventId = insertEvent(now().minusHours(1), now().plusDays(1));
+        jdbc.update("""
+            INSERT INTO orders (user_id, event_id, order_type, status, total_price, reserved_at, expires_at, idempotency_key)
+            VALUES (?, ?, 'FIRST_COME', 'RESERVED', 1000, ?, ?, 'key-other-event')""",
+            userId, otherEventId, now(), now().plusMinutes(10));
+
+        String body = eventOrders(sellerBearer, eventId, "")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(2))
+            .andExpect(jsonPath("$.data.content[0].orderId").value((int) second))
+            .andExpect(jsonPath("$.data.content[0].items.length()").value(1))
+            .andExpect(jsonPath("$.data.content[1].orderId").value((int) first))
+            .andExpect(jsonPath("$.data.content[1].orderType").value("FIRST_COME"))
+            .andExpect(jsonPath("$.data.content[1].totalPrice").value(3000 + 2 * 1500))
+            .andExpect(jsonPath("$.data.content[1].items.length()").value(2))
+            .andExpect(jsonPath("$.data.content[1].items[0].productId").value(blueberryId.intValue()))
+            .andExpect(jsonPath("$.data.content[1].items[0].quantity").value(1))
+            .andExpect(jsonPath("$.data.content[1].items[1].productName").value("딸기 모찌"))
+            .andExpect(jsonPath("$.data.content[1].items[1].quantity").value(2))
+            .andReturn().getResponse().getContentAsString();
+        assertThat(body).doesNotContain("userId", "구매자", "order-flow@reket.com", "010-1111-1111", "key-a");
+
+        eventOrders(sellerBearer, eventId, "?page=2&size=1")
+            .andExpect(jsonPath("$.data.content.length()").value(1))
+            .andExpect(jsonPath("$.data.content[0].orderId").value((int) first))
+            .andExpect(jsonPath("$.data.hasNext").value(false));
+    }
+
+    @Test
+    @DisplayName("판매자 주문 목록: 만료 시각이 지난 RESERVED는 EXPIRED로 보이고 상태 필터에도 반영된다")
+    void eventOrdersByStatus() throws Exception {
+        long expired = createKeyedOrder("key-a", item(strawberryId, 1));
+        long active = createKeyedOrder("key-b", item(blueberryId, 1));
+        jdbc.update("UPDATE orders SET expires_at = ? WHERE order_id = ?", now(), expired);
+
+        eventOrders(sellerBearer, eventId, "?status=EXPIRED")
+            .andExpect(jsonPath("$.data.totalElements").value(1))
+            .andExpect(jsonPath("$.data.content[0].orderId").value((int) expired))
+            .andExpect(jsonPath("$.data.content[0].status").value("EXPIRED"));
+        eventOrders(sellerBearer, eventId, "?status=RESERVED")
+            .andExpect(jsonPath("$.data.totalElements").value(1))
+            .andExpect(jsonPath("$.data.content[0].orderId").value((int) active));
+        eventOrders(sellerBearer, eventId, "?status=CONFIRMED")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(0))
+            .andExpect(jsonPath("$.data.content.length()").value(0));
+    }
+
+    @Test
+    @DisplayName("판매자 주문 목록: 비로그인 401, 상점 소유자가 아니면 403, 없는 이벤트 404, 잘못된 조건 400")
+    void eventOrdersRejected() throws Exception {
+        mockMvc.perform(get("/api/v1/events/{eventId}/orders", eventId))
+            .andExpect(status().isUnauthorized());
+        eventOrders(bearer, eventId, "")
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code").value("STORE_ACCESS_DENIED"));
+        eventOrders(sellerBearer, 999_999_999L, "")
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.code").value("EVENT_NOT_FOUND"));
+        eventOrders(sellerBearer, eventId, "?size=101").andExpect(status().isBadRequest());
+        eventOrders(sellerBearer, eventId, "?status=UNKNOWN").andExpect(status().isBadRequest());
+    }
+
     // ---- helpers ----
+
+    private ResultActions eventOrders(String token, Long event, String query) throws Exception {
+        return mockMvc.perform(get("/api/v1/events/" + event + "/orders" + query)
+            .header(HttpHeaders.AUTHORIZATION, token));
+    }
 
     private LocalDateTime now() {
         return LocalDateTime.now(clock);
