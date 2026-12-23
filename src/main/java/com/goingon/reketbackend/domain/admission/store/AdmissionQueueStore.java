@@ -3,11 +3,13 @@ package com.goingon.reketbackend.domain.admission.store;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ZSetOperations.TypedTuple;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * 접속 대기열 Redis 저장소 (5.7.1). 판매 이벤트마다 키를 나눈다.
@@ -16,6 +18,8 @@ import java.util.List;
  *     <li>{@code admission:{eventId}:waiting} ZSET — 대기 줄. member = userId, score = 진입 순서 번호. ZRANK = 앞 사람 수</li>
  *     <li>{@code admission:{eventId}:active} ZSET — 입장한 사람. score = 입장 만료 시각(epoch ms)</li>
  *     <li>{@code admission:{eventId}:seen} ZSET — 대기 중 마지막 확인 시각(epoch ms). 이탈 판단용</li>
+ *     <li>{@code admission:events} ZSET — 줄이 있는 이벤트. member = eventId, score = 판매 종료 시각(epoch ms).
+ *         입장 스케줄러가 DB 조회 없이 판매 중인 이벤트만 돈다</li>
  * </ul>
  * 중괄호로 감싼 eventId는 해시 태그라서 Redis Cluster에서도 한 이벤트의 키가 같은 슬롯에 모여 Lua가 함께 다룰 수 있다.
  * 여러 단계를 나눠 부르면 같은 사용자가 두 탭에서 동시에 들어올 때 순서 번호가 두 번 발급되므로 Lua 한 번으로 처리한다.
@@ -26,11 +30,14 @@ import java.util.List;
 public class AdmissionQueueStore {
 
     private static final String KEY_PREFIX = "admission:{";
+    static final String EVENTS_KEY = "admission:events";
 
     @SuppressWarnings("rawtypes")
     private static final RedisScript<List> ENTER = script("enter.lua");
     @SuppressWarnings("rawtypes")
     private static final RedisScript<List> STATUS = script("status.lua");
+    @SuppressWarnings("rawtypes")
+    private static final RedisScript<List> ADMIT = script("admit.lua");
     private static final RedisScript<Long> LEAVE =
             RedisScript.of(new ClassPathResource("redis/admission/leave.lua"), Long.class);
 
@@ -67,6 +74,46 @@ public class AdmissionQueueStore {
                 userId.toString());
     }
 
+    /**
+     * 입장 스케줄러가 돌 이벤트로 등록한다. 이미 있으면 종료 시각만 덮어쓴다.
+     */
+    public void registerEvent(Long eventId, long saleEndMillis) {
+        redisTemplate.opsForZSet().add(EVENTS_KEY, eventId.toString(), saleEndMillis);
+    }
+
+    /**
+     * 판매 중인(종료 시각이 지나지 않은) 이벤트. 종료된 이벤트는 목록에서 지운다.
+     */
+    public List<OngoingEvent> ongoingEvents(long nowMillis) {
+        redisTemplate.opsForZSet().removeRangeByScore(EVENTS_KEY, Double.NEGATIVE_INFINITY, nowMillis);
+        Set<TypedTuple<String>> events =
+                redisTemplate.opsForZSet().rangeByScoreWithScores(EVENTS_KEY, nowMillis, Double.POSITIVE_INFINITY);
+        if (events == null) {
+            return List.of();
+        }
+        return events.stream()
+                .map(event -> new OngoingEvent(Long.valueOf(event.getValue()), event.getScore().longValue()))
+                .toList();
+    }
+
+    /**
+     * 빈자리만큼 대기 줄 앞에서부터 입장시킨다. 만료된 입장은 먼저 정리하고, 이탈자는 건너뛰고 줄에서 뺀다.
+     *
+     * @param admittedUntilMillis 이번에 입장하는 사람의 입장 만료 시각
+     * @param dropBeforeMillis    마지막 확인 시각이 이 시각 이하인 대기자는 이탈로 본다
+     */
+    public AdmitResult admit(Long eventId, long nowMillis, int maxAdmitted, long admittedUntilMillis,
+                             long dropBeforeMillis, int scanLimit, long expireAtEpochSecond) {
+        List<?> result = redisTemplate.execute(ADMIT,
+                List.of(waitingKey(eventId), activeKey(eventId), seenKey(eventId)),
+                Long.toString(nowMillis), Integer.toString(maxAdmitted), Long.toString(admittedUntilMillis),
+                Long.toString(dropBeforeMillis), Integer.toString(scanLimit), Long.toString(expireAtEpochSecond));
+        if (result == null || result.size() != 2) {
+            throw new IllegalStateException("입장 처리 스크립트 결과가 올바르지 않습니다: " + result);
+        }
+        return new AdmitResult(((Number) result.get(0)).intValue(), ((Number) result.get(1)).intValue());
+    }
+
     static String seqKey(Long eventId) {
         return KEY_PREFIX + eventId + "}:seq";
     }
@@ -89,6 +136,14 @@ public class AdmissionQueueStore {
         script.setLocation(new ClassPathResource("redis/admission/" + name));
         script.setResultType(List.class);
         return script;
+    }
+
+    /** 판매 중인 이벤트와 판매 종료 시각(epoch ms) */
+    public record OngoingEvent(Long eventId, long saleEndMillis) {
+    }
+
+    /** 입장 처리 결과: 입장시킨 인원, 이탈로 줄에서 뺀 인원 */
+    public record AdmitResult(int admitted, int dropped) {
     }
 
     /**

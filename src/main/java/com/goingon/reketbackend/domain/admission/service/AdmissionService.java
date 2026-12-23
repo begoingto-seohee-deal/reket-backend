@@ -23,4 +23,10 @@ public interface AdmissionService {
      * 줄에서 나가거나 입장을 반납한다. 줄에 없어도 성공한다(멱등).
      */
     void leave(Long eventId, Long userId);
+
+    /**
+     * 판매 중인 모든 이벤트에서 빈자리만큼 대기자를 입장시킨다 (입장 스케줄러, 5.7.4).
+     * 만료된 입장은 정리하고(5.7.6), 오래 확인이 없던 대기자는 건너뛰고 줄에서 뺀다(5.7.7).
+     */
+    void admitOngoingEvents();
 }
