@@ -40,7 +40,7 @@ import static org.mockito.BDDMockito.given;
 @SpringBootTest(properties = {
         "reket.admission.max-admitted=3",
         "reket.admission.admitted-ttl=PT5M",
-        "reket.admission.drop-after=PT30S"
+        "reket.admission.drop-after=PT90S"
 })
 @Import(TestcontainersConfiguration.class)
 class AdmissionAdmitTest {
@@ -143,14 +143,14 @@ class AdmissionAdmitTest {
     }
 
     @Test
-    @DisplayName("30초 넘게 순번 조회가 없던 대기자는 차례가 와도 건너뛰고 줄에서 빠진다 (5.7.7)")
+    @DisplayName("90초를 넘게 순번 조회가 없던 대기자는 차례가 와도 건너뛰고 줄에서 빠진다 (5.7.7)")
     void staleWaiterIsDropped() {
         List<Long> admitted = enterUsers(MAX_ADMITTED);
         Long gone = newUser();
         Long stillHere = newUser();
         admissionService.enter(eventId, gone);
         admissionService.enter(eventId, stillHere);
-        markLastSeen(gone, Duration.ofSeconds(31));   // 31초 전이 마지막 확인
+        markLastSeen(gone, Duration.ofSeconds(91));   // 91초 전이 마지막 확인
 
         admissionService.leave(eventId, admitted.getFirst());   // 자리 하나
         admissionService.admitOngoingEvents();
@@ -167,7 +167,7 @@ class AdmissionAdmitTest {
         List<Long> admitted = enterUsers(MAX_ADMITTED);
         Long waiter = newUser();
         admissionService.enter(eventId, waiter);
-        markLastSeen(waiter, Duration.ofSeconds(31));
+        markLastSeen(waiter, Duration.ofSeconds(91));
         admissionService.getMyStatus(eventId, waiter);   // 조회하면 마지막 확인 시각이 지금으로 갱신된다
 
         admissionService.leave(eventId, admitted.getFirst());
@@ -184,8 +184,8 @@ class AdmissionAdmitTest {
         Long other = newUser();
         admissionService.enter(eventId, gone);
         admissionService.enter(eventId, other);
-        markLastSeen(gone, Duration.ofMinutes(1));
-        markLastSeen(other, Duration.ofMinutes(1));
+        markLastSeen(gone, Duration.ofMinutes(2));
+        markLastSeen(other, Duration.ofMinutes(2));
         admissionService.leave(eventId, admitted.getFirst());
         admissionService.admitOngoingEvents();   // 둘 다 이탈
         Long newcomer = newUser();
