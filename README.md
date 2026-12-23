@@ -26,7 +26,7 @@ flowchart TD
     D -->|"취소·만료"| F["재고 반환"]
     E -->|"기한 안에 취소"| F
     F -->|"대기자 있음"| G["먼저 신청한 사람에게 배정<br/>3시간 확보"]
-    F -->|"대기자 없음"| H["다시 판매"]
+    F -->|"대기자 없음"| H["판매 기간 중이면 다시 판매"]
     W -. "순서대로" .-> G
     G -->|"구매 확정"| E
     G -->|"거절·만료"| F
@@ -43,7 +43,7 @@ flowchart LR
     C --> N["web: Nginx + Vue"]
     N -->|"/api"| S["app: Spring Boot"]
     S --> M[("MySQL<br/>주문·재고·대기·배정")]
-    S --> R[("Redis<br/>접속 대기열·Refresh 토큰")]
+    S --> R[("Redis<br/>접속 대기열·Refresh 토큰<br/>로그아웃·탈퇴 토큰 차단")]
 ```
 
 ## 핵심 문제와 해결
@@ -55,6 +55,7 @@ flowchart LR
 | 주문 중간에 실패하면 재고만 줄어든다 | 재고·한도·주문·이력을 한 트랜잭션으로 처리해 모두 되돌림 |
 | 같은 주문 요청이 두 번 온다 | `Idempotency-Key`와 UNIQUE 제약으로 처음 주문을 그대로 응답 |
 | 취소된 재고를 새 구매자가 가로챈다 | 취소 수량을 보류 재고로 옮긴 뒤 대기 순번대로 배정. 배정을 놓쳐도 스케줄러가 1분마다 보완 |
+| 배정된 것을 늦게 알면 3시간 기한을 놓친다 | 배정 알림을 실시간(SSE)으로 전송. 연결이 끊겨도 다시 연결하면 놓친 알림부터 전송 |
 | 판매 시작 순간 주문이 몰린다 | Redis 접속 대기열로 순서대로 입장 |
 
 락 순서와 트랜잭션 범위는 [`agents/transaction-policy.md`](agents/transaction-policy.md), 상세 정책은 [`agents/business-policy.md`](agents/business-policy.md)에 있습니다.
