@@ -4,6 +4,7 @@ import com.goingon.reketbackend.global.security.jwt.AccessTokenBlacklist;
 import com.goingon.reketbackend.global.security.jwt.JwtAuthenticationFilter;
 import com.goingon.reketbackend.global.security.jwt.JwtProperties;
 import com.goingon.reketbackend.global.security.jwt.JwtProvider;
+import jakarta.servlet.DispatcherType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -60,6 +61,9 @@ public class SecurityConfig {
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        // 비동기 응답(SSE 등)의 이어지는 디스패치. 첫 요청에서 이미 인증·인가를 통과했고,
+                        // JWT 필터는 비동기 디스패치에서 다시 돌지 않아 여기서 막으면 연결 종료 때마다 AccessDenied가 난다.
+                        .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                         .requestMatchers(PUBLIC_PATHS).permitAll()
                         .requestMatchers(HttpMethod.GET, PUBLIC_GET_PATHS).permitAll()
                         .anyRequest().authenticated())
