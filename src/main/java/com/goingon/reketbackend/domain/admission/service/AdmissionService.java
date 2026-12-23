@@ -1,0 +1,26 @@
+package com.goingon.reketbackend.domain.admission.service;
+
+import com.goingon.reketbackend.domain.admission.dto.response.AdmissionResponse;
+
+/**
+ * 판매 이벤트 접속 대기열 (5.7). 구매 화면에 들어올 수 있는 사람 수를 제한해 주문 API로 가는 요청을 줄인다.
+ * 상품 대기 신청(waitlist)과는 다른 기능이다.
+ */
+public interface AdmissionService {
+
+    /**
+     * 줄에 선다. 판매 기간(시작 시각 정각 ~ 종료 시각 직전)에만 가능하다.
+     * 이미 줄에 있으면 처음 순번을, 이미 입장해 있으면 입장 상태를 그대로 돌려준다(멱등).
+     */
+    AdmissionResponse enter(Long eventId, Long userId);
+
+    /**
+     * 내 상태와 순번. 대기 중이면 마지막 확인 시각을 갱신한다(이탈 판단용).
+     */
+    AdmissionResponse getMyStatus(Long eventId, Long userId);
+
+    /**
+     * 줄에서 나가거나 입장을 반납한다. 줄에 없어도 성공한다(멱등).
+     */
+    void leave(Long eventId, Long userId);
+}
