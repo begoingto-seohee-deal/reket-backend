@@ -265,14 +265,14 @@ class AdmissionControllerTest {
     // ---- 나가기 ----
 
     @Test
-    @DisplayName("나가면 줄에서 빠지고, 다시 나가도 200 (멱등)")
+    @DisplayName("나가면 줄에서 빠지고, 다시 나가도 204 (멱등)")
     void leaveRemovesFromQueue() throws Exception {
         enter(bearer);
 
-        leave(bearer).andExpect(status().isOk()).andExpect(jsonPath("$.success").value(true));
+        leave(bearer).andExpect(status().isNoContent());
         getStatus(bearer).andExpect(status().isNotFound());
 
-        leave(bearer).andExpect(status().isOk());
+        leave(bearer).andExpect(status().isNoContent());
     }
 
     @Test
@@ -280,7 +280,7 @@ class AdmissionControllerTest {
     void leaveReturnsAdmission() throws Exception {
         admit(userId, now.plusMinutes(5));
 
-        leave(bearer).andExpect(status().isOk());
+        leave(bearer).andExpect(status().isNoContent());
 
         assertThat(redisTemplate.opsForZSet().score(activeKey(), userId.toString())).isNull();
     }
