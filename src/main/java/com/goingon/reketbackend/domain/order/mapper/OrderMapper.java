@@ -44,6 +44,13 @@ public interface OrderMapper {
     // RESERVED이고 만료 시각이 지났을 때만 만료
     int expire(@Param("orderId") Long orderId, @Param("now") LocalDateTime now);
 
+    // 만료 대상 주문 ID (order_id 오름차순, afterOrderId 다음부터)
+    List<Long> findExpiredIds(
+        @Param("now") LocalDateTime now,
+        @Param("afterOrderId") long afterOrderId,
+        @Param("limit") int limit
+    );
+
     List<OrderSummaryResponse> findMyOrders(
         @Param("userId") Long userId,
         @Param("request") OrderSearchRequest request,

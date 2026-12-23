@@ -227,6 +227,40 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     @Transactional(readOnly = true)
+    public List<Long> findExpiredOrderIds(long afterOrderId, int limit) {
+        return orderMapper.findExpiredIds(LocalDateTime.now(clock), afterOrderId, limit);
+    }
+
+    @Override
+    @Transactional
+    public boolean expire(Long orderId) {
+        Order order = orderMapper.findById(orderId).orElse(null);
+        if (order == null || order.getStatus() != OrderStatus.RESERVED) {
+            return false;
+        }
+        List<OrderItem> items = orderMapper.findItemsByOrderId(orderId);
+        Order locked = lockOrder(order, items);
+        LocalDateTime now = LocalDateTime.now(clock);
+        // 잠금을 기다리는 동안 확정·취소·만료됐거나 아직 만료 전이면 할 일이 없다.
+        if (locked.getStatus() != OrderStatus.RESERVED || !locked.isExpiredAt(now)) {
+            return false;
+        }
+
+        if (orderMapper.expire(orderId, now) != 1) {
+            throw new IllegalStateException("주문 만료 행 수가 올바르지 않습니다. orderId=" + orderId);
+        }
+        for (OrderItem item : items) {
+            inventoryService.returnOrderToPending(item.getProductId(), orderId, item.getOrderItemId(),
+                item.getQuantity(), OrderReturnReason.EXPIRED);
+            quotaService.releaseHeld(item.getProductId(), locked.getUserId(), item.getQuantity());
+            // 취소와 같다: 반환 재고는 pending에 두고, 대기 배정은 커밋 후 이벤트로 시작한다(POL-ORD-010).
+            eventPublisher.publishEvent(new StockReturnedEvent(item.getProductId()));
+        }
+        return true;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public OrderDetailResponse getOrder(Long userId, Long orderId) {
         Order order = loadOwnedOrder(userId, orderId);
         return toDetail(order, orderMapper.findItemsByOrderId(orderId), LocalDateTime.now(clock));

@@ -93,6 +93,17 @@
           AND expires_at &lt;= #{now}
     </update>
 
+    <!-- idx_orders_expiration (status, expires_at). now는 Clock으로 계산해 전달한다 -->
+    <select id="findExpiredIds" resultType="java.lang.Long">
+        SELECT order_id
+        FROM orders
+        WHERE status = 'RESERVED'
+          AND expires_at &lt;= #{now}
+          AND order_id &gt; #{afterOrderId}
+        ORDER BY order_id ASC
+        LIMIT #{limit}
+    </select>
+
     <!-- 만료 처리 전이라도 만료 시각이 지난 RESERVED는 EXPIRED로 취급한다 -->
     <sql id="myOrderCondition">
         FROM orders o

@@ -102,6 +102,17 @@
 - 한 번 실행에서 같은 사용자에게는 1건만 배정한다. 같은 사용자의 뒤쪽 대기 몫은 보류한다.
 - 리스너는 배정이 실패해도 예외를 밖으로 던지지 않는다(이미 커밋된 주문 취소가 실패로 응답되지 않게). 실패·이벤트 유실분은 스케줄러가 메운다.
 
+## 주문 만료 순서 (5.3, #51)
+
+`OrderService.expire(orderId)`. 스케줄러(1분)가 `RESERVED AND expires_at <= now`(now는 Clock)로 찾아 주문마다 독립 트랜잭션으로 처리한다.
+
+1. 상품 `product_id` 오름차순으로 재고 잠금 → 한도 잠금 → 주문 행 `FOR UPDATE` (확정·취소와 같은 순서)
+2. 상태·만료 시각 재확인. RESERVED가 아니거나 만료 전이면 변경 없이 종료
+3. 주문 RESERVED → EXPIRED (조건부 UPDATE)
+4. 상품마다: 재고 hold → pending(`ORDER_EXPIRE:{orderItemId}`) → 한도 `releaseHeld` → `StockReturnedEvent` 발행(커밋 후 대기자 배정)
+
+- 확정·취소·만료가 동시에 와도 잠금 후 재확인으로 하나만 성공한다. 한 상품이라도 실패하면 주문 전체를 롤백하고 다음 실행에서 다시 처리한다.
+
 ## 배정 확정·거절·만료 순서 (5.5, #39)
 
 공통: 사전 조회(소유자·상태, 명백히 안 되면 잠금 없이 거절) → `inventoryService.lockByProductId` → 배정 행 `FOR UPDATE`로 재확인(RESERVED, `now < expires_at`) → 처리. 배정 상태 변경은 `status = 'RESERVED'` 조건부 UPDATE로 한 번만 성공한다.
