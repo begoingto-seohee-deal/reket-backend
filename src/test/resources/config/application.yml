@@ -4,3 +4,5 @@ reket:
     enabled: false   # 스케줄러가 백그라운드에서 다른 테스트 데이터를 바꾸지 않게 끈다. 스케줄러 테스트는 메서드를 직접 호출한다.
   allocation:
     listener-async: false   # 재고 반환 뒤 배정을 같은 스레드에서 실행(#80). 커밋 직후 배정 결과를 확인하는 테스트용. 비동기 테스트는 true로 덮어쓴다.
+  notification:
+    push-async: false        # 알림 SSE 전송을 같은 스레드에서 실행(#90). 커밋 직후 전송을 바로 확인하는 테스트용.

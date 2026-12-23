@@ -15,6 +15,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.net.URI;
@@ -36,9 +37,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * 실제 서버에 HTTP로 SSE 연결해 확인한다 (5.6.6). 인증 필터·비동기 응답·커밋 후 전송을 실제 흐름 그대로 본다.
  * 알림을 실제로 커밋해야 해서 @Transactional 롤백을 쓰지 않고, 끝나면 만든 데이터를 지운다.
+ * 전송은 운영처럼 알림 전송 전용 스레드에서 하고(#90), 테스트는 이벤트가 올 때까지 기다렸다가 확인한다.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(TestcontainersConfiguration.class)
+@TestPropertySource(properties = "reket.notification.push-async=true")   // 운영과 같이 전송 전용 스레드로 보낸다 (#90)
 class NotificationStreamIntegrationTest {
 
     private static final Duration WAIT = Duration.ofSeconds(5);

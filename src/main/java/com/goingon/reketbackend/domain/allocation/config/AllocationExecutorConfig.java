@@ -27,7 +27,11 @@ public class AllocationExecutorConfig {
     /** 같은 상품은 한 번만 큐에 들어가므로(리스너에서 합침) 동시에 배정할 상품 수만큼이면 충분하다. */
     static final int QUEUE_CAPACITY = 1_000;
 
-    @Bean(name = ALLOCATION_EXECUTOR)
+    /**
+     * defaultCandidate = false: 이름(@Qualifier)으로만 주입된다. 이 빈이 있어도 Spring Boot 기본
+     * applicationTaskExecutor가 그대로 만들어져, 나중에 @Async를 켜도 배정용 스레드를 같이 쓰지 않는다. (#84 리뷰)
+     */
+    @Bean(name = ALLOCATION_EXECUTOR, defaultCandidate = false)
     public TaskExecutor allocationExecutor(@Value("${reket.allocation.listener-async:true}") boolean async) {
         if (!async) {
             return new SyncTaskExecutor();
