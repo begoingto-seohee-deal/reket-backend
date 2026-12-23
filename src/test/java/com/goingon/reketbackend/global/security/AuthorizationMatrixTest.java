@@ -196,6 +196,7 @@ class AuthorizationMatrixTest {
                 Endpoint.of(HttpMethod.PATCH, "/api/v1/events/" + eventId, "{\"title\":\"권한 수정\"}"),
                 Endpoint.of(HttpMethod.POST, "/api/v1/events/" + eventId + "/products", productBody()),
                 Endpoint.of(HttpMethod.PATCH, "/api/v1/products/" + productId, "{\"name\":\"권한 수정\"}"),
+                Endpoint.of(HttpMethod.GET, "/api/v1/events/" + eventId + "/products/stocks"),
                 // 삭제는 맨 뒤에, 하위 리소스부터 (앞에서 지우면 뒤 API가 권한 검사 전에 404가 난다)
                 Endpoint.of(HttpMethod.DELETE, "/api/v1/products/" + productId),
                 Endpoint.of(HttpMethod.DELETE, "/api/v1/events/" + eventId),

@@ -41,6 +41,16 @@
     </select>
 
 
+    <!-- 판매자용 상품별 재고 현황 -->
+    <select id="findStockStatusesByEventId"
+            resultType="com.goingon.reketbackend.domain.product.dto.response.ProductStockStatusResponse">
+        SELECT p.product_id, p.name,
+               i.total_stock, i.available_stock, i.hold_stock, i.confirmed_stock, i.pending_stock
+        <include refid="productWithStock"/>
+          AND p.event_id = #{eventId}
+        ORDER BY p.product_id ASC
+    </select>
+
     <!-- 활성 상품 공유 잠금 획득 및 판매 이벤트 ID 조회 -->
     <select id="findEventIdForShare" resultType="Long">
         SELECT event_id
