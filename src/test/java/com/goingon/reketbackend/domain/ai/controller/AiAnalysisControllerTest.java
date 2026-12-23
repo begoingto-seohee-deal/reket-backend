@@ -92,9 +92,11 @@ class AiAnalysisControllerTest {
         order(strawberry, "EXPIRED", 2, 3000, -60);
         order(strawberry, "RESERVED", 1, 3000, 60);
         order(strawberry, "RESERVED", 3, 3000, -1); // 만료 처리 전이지만 시각이 지났다
-        waitlist(strawberry, 1, 2, "ACTIVE");
-        waitlist(strawberry, 2, 3, "ACTIVE");
-        waitlist(strawberry, 3, 5, "CANCELLED");
+        Long secondBuyerId = createUser("analysis-buyer2");
+        waitlist(buyerId, strawberry, 1, 2, "ACTIVE");
+        waitlist(buyerId, strawberry, 2, 3, "ACTIVE"); // 같은 사람의 추가 신청은 1명으로 센다
+        waitlist(secondBuyerId, strawberry, 3, 1, "ACTIVE");
+        waitlist(createUser("analysis-buyer3"), strawberry, 4, 5, "CANCELLED");
 
         request(ownerBearer, eventId, "어떤 상품이 잘 팔렸어?")
                 .andExpect(status().isOk())
@@ -104,7 +106,7 @@ class AiAnalysisControllerTest {
         assertThat(input).contains(
                 "상태: 판매 중",
                 "딸기 모찌: 가격 3,000원, 총 재고 10개, 판매 확정 6개(판매율 60%), 판매 금액 18,000원, 남은 재고 3개, "
-                        + "확정 대기 1개, 배정 보류 0개, 취소 1개, 시간 초과 5개, 대기 2명 5개",
+                        + "확정 대기 1개, 배정 보류 0개, 취소 1개, 시간 초과 5개, 대기 2명 6개",
                 "말차 모찌: 가격 2,500원, 총 재고 8개, 판매 확정 0개(판매율 0%), 판매 금액 0원",
                 "전체: 총 재고 18개, 판매 확정 6개(판매율 33%), 판매 금액 18,000원",
                 "<질문>어떤 상품이 잘 팔렸어?</질문>");
@@ -189,11 +191,11 @@ class AiAnalysisControllerTest {
                 VALUES (?, ?, '상품', ?, ?)""", orderId, productId, quantity, unitPrice);
     }
 
-    private void waitlist(Long productId, long sequence, int quantity, String status) {
+    private void waitlist(Long userId, Long productId, long sequence, int quantity, String status) {
         jdbcTemplate.update("""
                 INSERT INTO waitlists (user_id, product_id, queue_sequence, requested_quantity, remaining_quantity, status, idempotency_key)
                 VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                buyerId, productId, sequence, quantity, quantity, status, UUID.randomUUID().toString());
+                userId, productId, sequence, quantity, quantity, status, UUID.randomUUID().toString());
     }
 
     private Long insert(String sql, Object... args) {

@@ -8,6 +8,7 @@
     <!--
         주문과 대기는 상품별로 먼저 합친 뒤 붙인다. 바로 조인하면 주문 수 x 대기 수만큼 행이 늘어 합계가 부풀려진다.
         만료 처리 전이라도 만료 시각이 지난 RESERVED는 EXPIRED로 취급한다. (주문 목록과 같은 기준)
+        한 사람이 같은 상품에 대기를 여러 번 신청할 수 있어 대기 인원은 신청 수가 아니라 사용자 수로 센다. (POL-WAIT-004)
     -->
     <select id="findProductSales" resultType="com.goingon.reketbackend.domain.ai.dto.ProductSales">
         SELECT
@@ -40,7 +41,7 @@
         LEFT JOIN (
             SELECT
                 wl.product_id,
-                COUNT(*) AS waiting_count,
+                COUNT(DISTINCT wl.user_id) AS waiting_count,
                 SUM(wl.remaining_quantity) AS waiting_quantity
             FROM waitlists wl
             JOIN products wp ON wp.product_id = wl.product_id
