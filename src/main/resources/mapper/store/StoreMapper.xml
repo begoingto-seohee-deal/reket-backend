@@ -62,6 +62,24 @@
         AND is_deleted = FALSE
     </select>
 
+    <select id="findByIdForUpdate"
+            resultType="Store">
+        SELECT <include refid="storeColumns"/>
+        FROM stores
+        WHERE store_id = #{storeId}
+        AND is_deleted = FALSE
+        FOR UPDATE
+    </select>
+
+    <select id="findByIdForShare"
+            resultType="Store">
+        SELECT <include refid="storeColumns"/>
+        FROM stores
+        WHERE store_id = #{storeId}
+        AND is_deleted = FALSE
+        FOR SHARE
+    </select>
+
     <select id="findAll"
             resultType="Store">
         SELECT <include refid="storeColumns"/>
