@@ -88,12 +88,12 @@ function preLogin() {
 
 export function setup() {
   if (!PASSWORD) throw new Error('PASSWORD가 없습니다. lt.sh s1이 load.env의 LOAD_USER_PASSWORD를 넘깁니다.')
+  if (QUEUE !== 'on' && QUEUE !== 'skip') throw new Error(`QUEUE는 on 또는 skip입니다: ${QUEUE}`)
   if (LOGIN_MODE === 'pre') {
     const tokens = preLogin()
     return { tokens, openAt: Date.now() + 5000 }
   }
   if (LOGIN_MODE !== 'rush') throw new Error(`LOGIN_MODE는 rush 또는 pre입니다: ${LOGIN_MODE}`)
-  if (QUEUE !== 'on' && QUEUE !== 'skip') throw new Error(`QUEUE는 on 또는 skip입니다: ${QUEUE}`)
   // 모든 사용자가 로그인을 마친 뒤 같은 순간에 몰리게 한다.
   return { openAt: Date.now() + (LOGIN_SPREAD_SEC + 5) * 1000 }
 }

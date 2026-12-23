@@ -183,12 +183,14 @@ run_scenario() {
   echo "==> ${name} 실행. 진행 중 그래프: http://localhost:5665 , 서버 지표: http://localhost:3000"
   sample_admission "$RESULTS_DIR/$name-$stamp-redis.csv" &
   sampler=$!
-  trap 'kill $sampler 2>/dev/null' EXIT
+  # 지금 값을 넣어 둔다. 함수가 끝난 뒤 EXIT에서 local 변수를 찾으면 set -u로 종료 코드가 1이 된다 (#132 리뷰)
+  trap "kill $sampler 2>/dev/null" EXIT
   compose run --rm --service-ports \
     -e PASSWORD="$(env_value LOAD_USER_PASSWORD)" \
     -e K6_WEB_DASHBOARD_EXPORT="/results/$name-$stamp.html" \
     k6 run "$@" "/scenarios/$file" 2>&1 | tee "$RESULTS_DIR/$name-$stamp.txt" || rc=$?   # 기준치 초과(99)여도 요약은 남긴다
   kill "$sampler" 2>/dev/null || true
+  trap - EXIT
   echo "==> 결과: $RESULTS_DIR/$name-$stamp.txt, .html, -redis.csv"
   echo "    입장 인원 최대: $(tail -n +2 "$RESULTS_DIR/$name-$stamp-redis.csv" | cut -d, -f2 | sort -n | tail -1)"
   return "$rc"
