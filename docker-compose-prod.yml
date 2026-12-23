@@ -17,6 +17,8 @@ services:
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       JWT_SECRET: ${JWT_SECRET}
+      # 주문 생성 때 접속 대기열 입장을 확인할지 (5.7). 프론트 대기열 화면이 배포되기 전에 켜면 모든 주문이 403이 되므로 기본은 끈다
+      ADMISSION_ENABLED: ${ADMISSION_ENABLED:-false}
     # 외부 포트를 열지 않는다. web(Nginx)이 /api를 내부 네트워크의 app:8080으로 넘긴다.
     depends_on:
       mysql:

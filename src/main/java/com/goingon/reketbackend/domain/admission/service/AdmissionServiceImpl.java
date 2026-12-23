@@ -68,6 +68,16 @@ public class AdmissionServiceImpl implements AdmissionService {
     }
 
     @Override
+    public void validateAdmission(Long eventId, Long userId) {
+        if (!properties.enabled()) {
+            return;
+        }
+        if (!queueStore.isAdmitted(eventId, userId, nowMillis())) {
+            throw new BusinessException(AdmissionErrorCode.ADMISSION_REQUIRED);
+        }
+    }
+
+    @Override
     public void leave(Long eventId, Long userId) {
         queueStore.leave(eventId, userId);
     }

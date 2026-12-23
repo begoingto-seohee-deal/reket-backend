@@ -100,6 +100,11 @@ class AdmissionSchedulerTest {
         }
 
         @Override
+        public void validateAdmission(Long eventId, Long userId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public void admitOngoingEvents() {
             onAdmit.run();
         }

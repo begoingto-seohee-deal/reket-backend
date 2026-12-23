@@ -66,6 +66,14 @@ public class AdmissionQueueStore {
     }
 
     /**
+     * 입장 만료 전인지 (주문 생성 검사, 5.7.5). Redis 명령 한 번. 입장 만료 시각 정각부터는 만료다.
+     */
+    public boolean isAdmitted(Long eventId, Long userId, long nowMillis) {
+        Double admittedUntil = redisTemplate.opsForZSet().score(activeKey(eventId), userId.toString());
+        return admittedUntil != null && admittedUntil > nowMillis;
+    }
+
+    /**
      * 줄에서 나가거나 입장을 반납한다. 없으면 아무것도 하지 않는다.
      */
     public void leave(Long eventId, Long userId) {
