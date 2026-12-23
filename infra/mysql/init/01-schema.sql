@@ -226,6 +226,7 @@ CREATE TABLE notifications (
                                PRIMARY KEY (notification_id),
                                CONSTRAINT fk_notifications_user FOREIGN KEY (user_id) REFERENCES users (user_id),
                                CONSTRAINT fk_notifications_allocation FOREIGN KEY (allocation_id) REFERENCES stock_allocations (allocation_id),
+                               CONSTRAINT uk_notifications_allocation_type UNIQUE (allocation_id, type),
                                INDEX idx_notifications_user_created (user_id, created_at, notification_id),
                                INDEX idx_notifications_user_read (user_id, read_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
