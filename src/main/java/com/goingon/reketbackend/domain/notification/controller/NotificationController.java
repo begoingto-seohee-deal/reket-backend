@@ -3,6 +3,7 @@ package com.goingon.reketbackend.domain.notification.controller;
 import com.goingon.reketbackend.domain.notification.dto.request.NotificationSearchRequest;
 import com.goingon.reketbackend.domain.notification.dto.response.NotificationReadAllResponse;
 import com.goingon.reketbackend.domain.notification.dto.response.NotificationResponse;
+import com.goingon.reketbackend.domain.notification.dto.response.NotificationUnreadCountResponse;
 import com.goingon.reketbackend.domain.notification.service.NotificationService;
 import com.goingon.reketbackend.global.response.ApiResponse;
 import com.goingon.reketbackend.global.response.PageResponse;
@@ -31,6 +32,15 @@ public class NotificationController {
             @AuthenticationPrincipal Long userId,
             @Valid @ModelAttribute NotificationSearchRequest request) {
         return ResponseEntity.ok(ApiResponse.ok(notificationService.getMyNotifications(userId, request)));
+    }
+
+    /**
+     * 안 읽은 알림 수 (헤더 배지). 로그인·새로고침 때 한 번 부르고, 이후에는 읽음 응답과 실시간 알림으로 화면에서 맞춘다.
+     */
+    @GetMapping("/api/v1/users/me/notifications/unread-count")
+    public ResponseEntity<ApiResponse<NotificationUnreadCountResponse>> getUnreadCount(
+            @AuthenticationPrincipal Long userId) {
+        return ResponseEntity.ok(ApiResponse.ok(notificationService.getUnreadCount(userId)));
     }
 
     @PatchMapping("/api/v1/notifications/{notificationId}/read")

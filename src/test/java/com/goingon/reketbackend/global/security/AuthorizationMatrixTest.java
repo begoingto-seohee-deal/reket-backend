@@ -230,6 +230,7 @@ class AuthorizationMatrixTest {
                 Endpoint.withKey(HttpMethod.POST, "/api/v1/events/" + eventId + "/orders",
                         "{\"items\":[{\"productId\":%d,\"quantity\":1}]}".formatted(productId)),
                 Endpoint.of(HttpMethod.GET, "/api/v1/orders"),
+                Endpoint.of(HttpMethod.GET, "/api/v1/users/me/notifications/unread-count"),
                 Endpoint.withKey(HttpMethod.POST, "/api/v1/waitlists",
                         "{\"productId\":%d,\"quantity\":1}".formatted(soldOutProductId)),
                 Endpoint.of(HttpMethod.GET, "/api/v1/users/me/waitlists"),

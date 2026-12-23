@@ -36,4 +36,9 @@ public interface NotificationMapper {
      * 사용자의 안 읽은 알림을 모두 읽음으로 바꾼다 (idx_notifications_user_read). 이미 읽은 알림의 시각은 그대로다.
      */
     int markAllRead(@Param("userId") Long userId, @Param("readAt") LocalDateTime readAt);
+
+    /**
+     * 안 읽은 알림 수 (idx_notifications_user_read). 헤더 배지용.
+     */
+    long countUnreadByUserId(@Param("userId") Long userId);
 }
