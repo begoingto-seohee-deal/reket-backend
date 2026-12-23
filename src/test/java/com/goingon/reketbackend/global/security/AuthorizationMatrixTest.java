@@ -238,7 +238,9 @@ class AuthorizationMatrixTest {
                 Endpoint.of(HttpMethod.GET, "/api/v1/users/me/waitlists"),
                 Endpoint.of(HttpMethod.GET, "/api/v1/users/me/allocations"),
                 Endpoint.of(HttpMethod.GET, "/api/v1/users/me/notifications"),
-                Endpoint.of(HttpMethod.PATCH, "/api/v1/users/me/notifications/read-all")
+                Endpoint.of(HttpMethod.PATCH, "/api/v1/users/me/notifications/read-all"),
+                // SSE 구독: 유효한 토큰이면 비동기 응답이 시작된다(200). MockMvc는 스트림이 끝나길 기다리지 않는다
+                Endpoint.of(HttpMethod.GET, "/api/v1/users/me/notifications/stream")
         );
     }
 
