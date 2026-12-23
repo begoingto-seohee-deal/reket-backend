@@ -141,6 +141,17 @@
 
     </select>
 
+    <!-- 상점 삭제 차단용. 재배정 마감 정각부터는 끝난 이벤트로 본다 -->
+    <select id="existsOpenByStoreId" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1
+            FROM sale_events
+            WHERE store_id = #{storeId}
+            AND is_deleted = FALSE
+            AND allocation_end_at &gt; #{now}
+        )
+    </select>
+
     <select id="findByIdForUpdate" resultType="SaleEvent">
         SELECT
             e.event_id,
