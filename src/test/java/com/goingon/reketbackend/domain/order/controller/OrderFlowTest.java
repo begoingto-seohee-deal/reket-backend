@@ -211,6 +211,10 @@ class OrderFlowTest {
                 .content(body(item(strawberryId, 1))))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REQUIRED"));
+        // 대기 배정 주문이 쓰는 접두사는 막는다 (그 배정의 확정이 UNIQUE 위반으로 막히지 않게)
+        create("ALLOCATION:1", item(strawberryId, 1))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("RESERVED_IDEMPOTENCY_KEY"));
         assertThat(orderCount()).isZero();
     }
 

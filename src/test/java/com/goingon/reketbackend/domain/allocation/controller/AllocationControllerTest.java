@@ -137,12 +137,16 @@ class AllocationControllerTest {
     }
 
     @Test
-    @DisplayName("주문 기능 연동 전에는 확정이 501 ALLOCATION_CONFIRM_NOT_AVAILABLE이고 배정은 RESERVED로 남는다")
-    void confirmNotAvailableYet() throws Exception {
+    @DisplayName("확정하면 200과 CONFIRMED, 생성된 WAITLIST 주문 ID를 주고, 다시 확정하면 409 ALLOCATION_NOT_RESERVED (#53)")
+    void confirm() throws Exception {
         mockMvc.perform(post("/api/v1/allocations/{id}/confirm", allocationId).header(HttpHeaders.AUTHORIZATION, ownerBearer))
-                .andExpect(status().isNotImplemented())
-                .andExpect(jsonPath("$.success").value(false))
-                .andExpect(jsonPath("$.code").value("ALLOCATION_CONFIRM_NOT_AVAILABLE"));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.allocation.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.data.orderId").isNumber());
+
+        mockMvc.perform(post("/api/v1/allocations/{id}/confirm", allocationId).header(HttpHeaders.AUTHORIZATION, ownerBearer))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ALLOCATION_NOT_RESERVED"));
     }
 
     @Test

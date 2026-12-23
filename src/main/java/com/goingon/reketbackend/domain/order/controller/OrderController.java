@@ -8,6 +8,7 @@ import com.goingon.reketbackend.domain.order.dto.response.OrderDetailResponse;
 import com.goingon.reketbackend.domain.order.dto.response.OrderSummaryResponse;
 import com.goingon.reketbackend.domain.order.exception.OrderErrorCode;
 import com.goingon.reketbackend.domain.order.service.OrderService;
+import com.goingon.reketbackend.domain.order.service.WaitlistOrderCreatorImpl;
 import com.goingon.reketbackend.global.exception.BusinessException;
 import com.goingon.reketbackend.global.response.ApiResponse;
 import com.goingon.reketbackend.global.response.PageResponse;
@@ -78,6 +79,10 @@ public class OrderController {
         if (idempotencyKey == null || idempotencyKey.isBlank()
                 || idempotencyKey.length() > IDEMPOTENCY_KEY_MAX_LENGTH) {
             throw new BusinessException(OrderErrorCode.IDEMPOTENCY_KEY_REQUIRED);
+        }
+        // 대기 배정 주문이 쓰는 키와 겹치면, 그 배정을 확정할 때 UNIQUE(user_id, idempotency_key) 위반으로 영영 실패한다.
+        if (idempotencyKey.startsWith(WaitlistOrderCreatorImpl.IDEMPOTENCY_KEY_PREFIX)) {
+            throw new BusinessException(OrderErrorCode.RESERVED_IDEMPOTENCY_KEY);
         }
     }
 }
