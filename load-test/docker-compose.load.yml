@@ -11,6 +11,8 @@ services:
     environment:
       # 운영 compose는 프론트 대기열 화면 전까지 false지만, 부하 테스트는 실제 주문 흐름(줄 서기 → 입장 → 주문)으로 잰다.
       ADMISSION_ENABLED: "true"
+      # 로그인 비밀번호 비교 동시 실행 수 (#117). 값을 바꿔 가며 잰다: LOGIN_MAX_CONCURRENT=2 load-test/lt.sh up
+      LOGIN_MAX_CONCURRENT: ${LOGIN_MAX_CONCURRENT:-4}
     cpus: 1.0
     mem_limit: 1536m
 
