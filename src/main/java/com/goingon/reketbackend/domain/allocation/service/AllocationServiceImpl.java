@@ -230,6 +230,12 @@ public class AllocationServiceImpl implements AllocationService {
      * 정합성 검사(POL-ALC-016) → hold → pending, 한도 held 반환, 배정 종료
      * → 같은 사용자·상품의 남은 대기 취소(POL-ALC-015) → 커밋 후 다음 대기자 재배정 (POL-ALC-019, 5.5.14)
      */
+    @Override
+    @Transactional(readOnly = true)
+    public boolean hasReservedAllocation(Long userId) {
+        return allocationMapper.countByUserId(userId, AllocationStatus.RESERVED) > 0;
+    }
+
     private void release(AllocationDetail allocation, AllocationStatus status, ReleaseReason reason, LocalDateTime now) {
         Long productId = allocation.getProductId();
         verifyNoOtherReserved(allocation);

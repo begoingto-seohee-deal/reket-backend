@@ -108,6 +108,12 @@ public class StoreServiceImpl implements StoreService {
 
     @Override
     @Transactional(readOnly = true)
+    public boolean hasStores(Long userId) {
+        return !storeMapper.findAllByUserId(userId).isEmpty();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public void validateOwner(Long storeId, Long userId) {
         findOwnedStore(storeId, userId);
     }
