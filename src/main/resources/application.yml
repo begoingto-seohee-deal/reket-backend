@@ -33,6 +33,29 @@ mybatis:
 server:
   port: ${SERVER_PORT:8080}
 
+# Actuator는 서비스 포트와 분리한 관리 포트에서만 연다 (8.21, #96).
+# 운영 compose는 관리 포트를 외부에 열지 않아 같은 네트워크의 Prometheus(8.22)만 수집한다. 서비스 포트(8080)에는 보이지 않는다.
+management:
+  server:
+    port: ${MANAGEMENT_PORT:9090}
+  endpoints:
+    web:
+      exposure:
+        include:
+          - health
+          - info
+          - metrics
+          - prometheus
+  endpoint:
+    health:
+      show-details: never     # 관리 포트라도 DB·Redis 구성 정보는 드러내지 않는다
+  metrics:
+    tags:
+      application: ${spring.application.name}   # Grafana에서 앱을 구분하는 공통 태그
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true             # 응답 시간 P95·P99 (NFR-012)
+
 jwt:
   secret: ${JWT_SECRET}
   access-token-expiration: 30m

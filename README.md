@@ -45,7 +45,8 @@ docker compose -f docker-compose-dev.yml down
 
 - 기본 프로파일은 `dev`이고, 루트의 `.env`를 읽습니다.
 - API 문서(Swagger UI): http://localhost:8080/swagger-ui.html (dev 프로파일에서만 켜집니다)
-- 헬스 체크: http://localhost:8080/actuator/health
+- 헬스 체크: http://localhost:9090/actuator/health (Actuator는 관리 포트 9090에서만 열립니다, `MANAGEMENT_PORT`로 변경)
+- 지표(Prometheus 형식): http://localhost:9090/actuator/prometheus, 지표 목록: http://localhost:9090/actuator/metrics
 
 ### 4. 테스트
 
