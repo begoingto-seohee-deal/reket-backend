@@ -23,6 +23,14 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    # 배포(docker compose up --wait)가 앱이 실제로 응답할 때까지 기다리고, 뜨다가 죽으면 실패로 끝나게 한다.
+    # 관리 포트(9090)는 컨테이너 안에서만 확인한다. 상태가 DOWN이면 503이라 curl -f가 실패한다.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:9090/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
 
   mysql:
     image: mysql:8.4
