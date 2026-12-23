@@ -26,4 +26,20 @@ class NotificationTest {
         assertThat(notification.getReadAt()).isNull();
         assertThat(notification.getCreatedAt()).isEqualTo(createdAt);
     }
+
+    @Test
+    @DisplayName("처음 읽을 때만 읽은 시각을 남기고, 다시 읽으면 false를 돌려주고 시각을 유지한다")
+    void markReadOnlyOnce() {
+        LocalDateTime createdAt = LocalDateTime.of(2026, 12, 23, 9, 0);
+        Notification notification = Notification.allocationReserved(
+                1L, 10L, "딸기 모찌", 1, createdAt.plusHours(3), createdAt);
+
+        assertThat(notification.markRead(createdAt.plusMinutes(1))).isTrue();
+        assertThat(notification.markRead(createdAt.plusMinutes(2))).isFalse();
+
+        assertThat(notification.isRead()).isTrue();
+        assertThat(notification.getReadAt()).isEqualTo(createdAt.plusMinutes(1));
+        assertThat(notification.isOwnedBy(1L)).isTrue();
+        assertThat(notification.isOwnedBy(2L)).isFalse();
+    }
 }

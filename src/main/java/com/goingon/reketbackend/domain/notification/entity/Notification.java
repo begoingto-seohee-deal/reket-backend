@@ -40,6 +40,25 @@ public class Notification {
         this.createdAt = createdAt;
     }
 
+    public boolean isRead() {
+        return readAt != null;
+    }
+
+    public boolean isOwnedBy(Long userId) {
+        return this.userId.equals(userId);
+    }
+
+    /**
+     * 처음 읽을 때만 읽은 시각을 남긴다. 이미 읽었으면 false를 돌려주고 시각을 바꾸지 않는다.
+     */
+    public boolean markRead(LocalDateTime readAt) {
+        if (isRead()) {
+            return false;
+        }
+        this.readAt = readAt;
+        return true;
+    }
+
     /**
      * 취소 재고 배정 알림. 배정된 상품, 수량, 구매 확정 기한을 안내한다. (POL-ALC-007)
      */
