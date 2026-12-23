@@ -6,6 +6,8 @@ services:
       SPRING_PROFILES_ACTIVE: prod
       TZ: Asia/Seoul
       SERVER_PORT: 8080
+      # Actuator(헬스·지표) 관리 포트. 외부에 열지 않는다(ports에 넣지 않음). 같은 네트워크의 Prometheus만 app:9090으로 수집한다.
+      MANAGEMENT_PORT: 9090
       DB_HOST: mysql
       DB_PORT: 3306
       DB_NAME: ${DB_NAME}
