@@ -10,7 +10,10 @@ services:
   app:
     environment:
       # 운영 compose는 프론트 대기열 화면 전까지 false지만, 부하 테스트는 실제 주문 흐름(줄 서기 → 입장 → 주문)으로 잰다.
-      ADMISSION_ENABLED: "true"
+      # 대기열을 끈 비교 측정(5.7.8)은 LOAD_ADMISSION_ENABLED=false load-test/lt.sh up
+      ADMISSION_ENABLED: ${LOAD_ADMISSION_ENABLED:-true}
+      # 동시 입장 인원(reket.admission.max-admitted). 값을 바꿔 가며 잰다: ADMISSION_MAX_ADMITTED=50 load-test/lt.sh up
+      REKET_ADMISSION_MAXADMITTED: ${ADMISSION_MAX_ADMITTED:-100}
       # 로그인 비밀번호 비교 동시 실행 수 (#117). 값을 바꿔 가며 잰다: LOGIN_MAX_CONCURRENT=2 load-test/lt.sh up
       LOGIN_MAX_CONCURRENT: ${LOGIN_MAX_CONCURRENT:-4}
     cpus: 1.0

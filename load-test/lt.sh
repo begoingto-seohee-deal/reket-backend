@@ -5,6 +5,8 @@
 #   load-test/lt.sh up                            app 이미지 빌드 후 환경 띄우기 (운영 사양 제한 + Prometheus·Grafana)
 #   load-test/lt.sh seed [사용자 수] [재고] [1인 한도]   더미 데이터 (기본 1000명, 재고 100, 한도 2)
 #   load-test/lt.sh s1 [k6 옵션...]                S1 오픈 몰림 실행 (예: s1 -e USERS=300)
+#   load-test/lt.sh s2 [k6 옵션...]                S2 접속 대기열만 실행 (예: s2 -e USERS=2000 -e SHOP_SEC=10)
+#                                                 s1·s2 실행 중 Redis의 입장·대기 인원을 1초마다 results/*-redis.csv에 남긴다
 #   load-test/lt.sh verify                        정합성 확인 SQL
 #   load-test/lt.sh down                          컨테이너만 내림 (데이터 유지)
 #   load-test/lt.sh reset                         컨테이너와 부하 테스트 데이터(볼륨) 모두 지움. 다시 seed부터
@@ -156,17 +158,40 @@ SQL
   echo "==> 완료: $(cat "$SEED_FILE")"
 }
 
-cmd_s1() {
+# 실행 중 1초마다 Redis의 유효 입장 인원(만료 전)과 대기 인원을 CSV로 남긴다. 최대 입장 인원을 넘는지 확인용.
+sample_admission() {
+  local out=$1 event_id
+  event_id=$(json_field 'd["eventId"]' < "$SEED_FILE")
+  echo "time,active,waiting" > "$out"
+  while :; do
+    compose exec -T -e REDISCLI_AUTH="$(env_value REDIS_PASSWORD)" redis redis-cli --raw EVAL \
+      "local t = redis.call('TIME'); local now = t[1] * 1000 + math.floor(t[2] / 1000);
+       return {redis.call('ZCOUNT', KEYS[1], now, '+inf'), redis.call('ZCARD', KEYS[2])}" \
+      2 "admission:{$event_id}:active" "admission:{$event_id}:waiting" 2>/dev/null \
+      | paste -sd, - | sed "s/^/$(date +%H:%M:%S),/" >> "$out" || true   # 한 번 실패해도 기록을 멈추지 않는다
+    sleep 1
+  done
+}
+
+# run_scenario <이름> <시나리오 파일> [k6 옵션...]
+run_scenario() {
   require_env
   [ -f "$SEED_FILE" ] || { echo "${SEED_FILE}이 없습니다. 먼저 'load-test/lt.sh seed'를 실행하세요." >&2; exit 1; }
-  local stamp
+  local name=$1 file=$2 stamp sampler rc=0
+  shift 2
   stamp=$(date +%Y%m%d-%H%M%S)
-  echo "==> S1 실행. 진행 중 그래프: http://localhost:5665 , 서버 지표: http://localhost:3000"
+  echo "==> ${name} 실행. 진행 중 그래프: http://localhost:5665 , 서버 지표: http://localhost:3000"
+  sample_admission "$RESULTS_DIR/$name-$stamp-redis.csv" &
+  sampler=$!
+  trap 'kill $sampler 2>/dev/null' EXIT
   compose run --rm --service-ports \
     -e PASSWORD="$(env_value LOAD_USER_PASSWORD)" \
-    -e K6_WEB_DASHBOARD_EXPORT="/results/s1-$stamp.html" \
-    k6 run "$@" /scenarios/s1-open-rush.js 2>&1 | tee "$RESULTS_DIR/s1-$stamp.txt"
-  echo "==> 결과: $RESULTS_DIR/s1-$stamp.txt, $RESULTS_DIR/s1-$stamp.html"
+    -e K6_WEB_DASHBOARD_EXPORT="/results/$name-$stamp.html" \
+    k6 run "$@" "/scenarios/$file" 2>&1 | tee "$RESULTS_DIR/$name-$stamp.txt" || rc=$?   # 기준치 초과(99)여도 요약은 남긴다
+  kill "$sampler" 2>/dev/null || true
+  echo "==> 결과: $RESULTS_DIR/$name-$stamp.txt, .html, -redis.csv"
+  echo "    입장 인원 최대: $(tail -n +2 "$RESULTS_DIR/$name-$stamp-redis.csv" | cut -d, -f2 | sort -n | tail -1)"
+  return "$rc"
 }
 
 cmd_verify() {
@@ -193,9 +218,10 @@ case "${1:-}" in
   init) cmd_init ;;
   up) cmd_up ;;
   seed) shift; cmd_seed "$@" ;;
-  s1) shift; cmd_s1 "$@" ;;
+  s1) shift; run_scenario s1 s1-open-rush.js "$@" ;;
+  s2) shift; run_scenario s2 s2-queue-only.js "$@" ;;
   verify) cmd_verify ;;
   down) cmd_down ;;
   reset) cmd_reset ;;
-  *) sed -n '2,13p' "$0"; exit 1 ;;
+  *) sed -n '2,15p' "$0"; exit 1 ;;
 esac
