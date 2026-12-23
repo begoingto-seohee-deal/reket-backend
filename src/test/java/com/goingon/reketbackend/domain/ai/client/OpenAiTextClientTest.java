@@ -80,6 +80,13 @@ class OpenAiTextClientTest {
     }
 
     @Test
+    @DisplayName("모델 내부 기호가 섞인 깨진 글은 쓰지 않는다")
+    void rejectsSpecialToken() {
+        assertFails(json("""
+                {"status":"completed","output":[{"content":[{"type":"output_text","text":"확인해요.\\n- TTS<|endoftext|>"}]}]}"""));
+    }
+
+    @Test
     @DisplayName("인증 실패·크레딧 부족·서버 오류와 JSON이 아닌 응답은 모두 AI_GENERATION_FAILED다")
     void mapsHttpErrors() {
         assertFails(withStatus(HttpStatus.UNAUTHORIZED));
