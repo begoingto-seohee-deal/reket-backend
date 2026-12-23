@@ -32,7 +32,7 @@ public class SecurityConfig {
             "/v3/api-docs/**",
             // Actuator는 별도 관리 포트(management.server.port, 기본 9090)에만 등록된다(#96). 서비스 포트에는
             // 엔드포인트가 없어 404가 되므로 여기서 허용해도 밖으로 열리지 않는다. 관리 포트는 운영에서 외부에 열지 않는다.
-            // 관리 포트를 서비스 포트와 같게 바꾸면 지표가 공개되니 바꾸지 않는다(ActuatorEndpointsTest가 확인).
+            // 관리 포트를 지정하지 않거나 서비스 포트와 같게 주면 지표가 공개되므로 앱이 뜨지 않게 막는다(ManagementPortGuard).
             "/actuator/**",
             "/error"
     };
