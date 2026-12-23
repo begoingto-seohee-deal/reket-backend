@@ -130,10 +130,12 @@ class UserWithdrawFlowTest {
     }
 
     @Test
-    @DisplayName("대기는 끝났지만(COMPLETED) 확정하지 않은 배정이 있으면 409 WITHDRAWAL_RESERVED_ALLOCATION")
+    @DisplayName("전량 배정되어 대기가 ACTIVE·미배정 0이고 배정을 확정하지 않았으면, 대기가 아니라 배정 409로 안내한다 (PR #79 리뷰)")
     void reservedAllocationBlocks() throws Exception {
         Tokens tokens = login();
-        Long waitlistId = insertWaitlist("COMPLETED", 0);
+        // 전량 배정된 대기는 확정 전까지 ACTIVE·미배정 0이다. 이 대기는 취소할 수 없으므로(NO_REMAINING_QUANTITY)
+        // "대기를 취소하라"가 아니라 "배정을 확정하거나 거절하라"로 안내해야 한다.
+        Long waitlistId = insertWaitlist("ACTIVE", 0);
         LocalDateTime now = LocalDateTime.of(2026, 12, 23, 10, 0);
         jdbcTemplate.update("""
                 INSERT INTO stock_allocations (waitlist_id, quantity, status, allocated_at, expires_at)

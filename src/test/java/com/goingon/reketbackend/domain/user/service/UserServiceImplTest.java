@@ -22,6 +22,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -35,6 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
@@ -327,16 +329,17 @@ class UserServiceImplTest {
     }
 
     @Test
-    @DisplayName("탈퇴: 비밀번호가 맞고 진행 중인 것이 없으면 소프트 삭제, 사용자 전체 토큰 차단, 이 기기 Refresh 삭제")
+    @DisplayName("탈퇴: 소프트 삭제 → 이 기기 Refresh 삭제 → 사용자 전체 토큰 차단 순서 (차단이 마지막이라 롤백 시 차단이 남지 않음)")
     void withdraw() {
         givenWithdrawable();
         given(userMapper.softDelete(WITHDRAW_USER_ID)).willReturn(1);
 
         userService.withdraw(WITHDRAW_USER_ID, new WithdrawRequest("password1!", "refresh-token"));
 
-        verify(userMapper).softDelete(WITHDRAW_USER_ID);
-        verify(accessTokenBlacklist).addUser(WITHDRAW_USER_ID);
-        verify(refreshTokenStore).revoke("refresh-token");
+        InOrder order = inOrder(userMapper, refreshTokenStore, accessTokenBlacklist);
+        order.verify(userMapper).softDelete(WITHDRAW_USER_ID);
+        order.verify(refreshTokenStore).revoke("refresh-token");
+        order.verify(accessTokenBlacklist).addUser(WITHDRAW_USER_ID);
     }
 
     @Test
@@ -365,20 +368,20 @@ class UserServiceImplTest {
     }
 
     @Test
-    @DisplayName("탈퇴: 상점·진행 중 대기·미확정 배정이 있으면 각각 409이고 삭제하지 않는다")
+    @DisplayName("탈퇴: 상점 → 미확정 배정 → 진행 중 대기 순서로 확인해 각각 409이고 삭제하지 않는다")
     void withdrawBlocked() {
         givenWithdrawable();
         given(storeService.hasStores(WITHDRAW_USER_ID)).willReturn(true, false, false);
-        given(waitlistService.hasActiveWaitlist(WITHDRAW_USER_ID)).willReturn(true, false);
-        given(allocationService.hasReservedAllocation(WITHDRAW_USER_ID)).willReturn(true);
+        given(allocationService.hasReservedAllocation(WITHDRAW_USER_ID)).willReturn(true, false);
+        given(waitlistService.hasActiveWaitlist(WITHDRAW_USER_ID)).willReturn(true);
         WithdrawRequest request = new WithdrawRequest("password1!", null);
 
         assertThatThrownBy(() -> userService.withdraw(WITHDRAW_USER_ID, request))
                 .extracting("errorCode").isEqualTo(UserErrorCode.WITHDRAWAL_STORE_EXISTS);
         assertThatThrownBy(() -> userService.withdraw(WITHDRAW_USER_ID, request))
-                .extracting("errorCode").isEqualTo(UserErrorCode.WITHDRAWAL_ACTIVE_WAITLIST);
-        assertThatThrownBy(() -> userService.withdraw(WITHDRAW_USER_ID, request))
                 .extracting("errorCode").isEqualTo(UserErrorCode.WITHDRAWAL_RESERVED_ALLOCATION);
+        assertThatThrownBy(() -> userService.withdraw(WITHDRAW_USER_ID, request))
+                .extracting("errorCode").isEqualTo(UserErrorCode.WITHDRAWAL_ACTIVE_WAITLIST);
         verify(userMapper, never()).softDelete(any());
         verify(accessTokenBlacklist, never()).addUser(any());
     }
