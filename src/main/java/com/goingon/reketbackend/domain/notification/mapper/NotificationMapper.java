@@ -28,6 +28,13 @@ public interface NotificationMapper {
     long countByUserId(@Param("userId") Long userId);
 
     /**
+     * SSE 재연결용. afterId보다 뒤에 만든 내 알림을 오래된 순서로 (notification_id는 생성 순서).
+     */
+    List<Notification> findAllByUserIdAfter(@Param("userId") Long userId,
+                                            @Param("afterId") Long afterId,
+                                            @Param("limit") int limit);
+
+    /**
      * 안 읽은 알림만 읽음으로 바꾼다. 이미 읽었으면 0건이고 처음 읽은 시각은 그대로다.
      */
     int markRead(@Param("notificationId") Long notificationId, @Param("readAt") LocalDateTime readAt);

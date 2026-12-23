@@ -67,6 +67,16 @@
         WHERE user_id = #{userId}
     </select>
 
+    <select id="findAllByUserIdAfter"
+            resultType="com.goingon.reketbackend.domain.notification.entity.Notification">
+        SELECT <include refid="columns"/>
+        FROM notifications
+        WHERE user_id = #{userId}
+        AND notification_id &gt; #{afterId}
+        ORDER BY notification_id ASC
+        LIMIT #{limit}
+    </select>
+
     <update id="markRead">
         UPDATE notifications
         SET read_at = #{readAt}
