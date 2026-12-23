@@ -1,0 +1,7 @@
+# 운영 HTTPS 입구 (docker-compose-prod.yml의 caddy).
+# SITE_ADDRESS 도메인으로 Let's Encrypt 인증서를 자동 발급·갱신하고, HTTP 요청은 HTTPS로 넘긴다.
+# /api 프록시와 SSE 설정은 web(프론트 Nginx)이 맡는다. Caddy는 text/event-stream 응답을 버퍼링 없이 바로 전달한다.
+# 로컬에서 확인할 때는 SITE_ADDRESS=localhost 로 띄우면 자체 서명 인증서로 동작한다.
+{$SITE_ADDRESS} {
+	reverse_proxy web:80
+}

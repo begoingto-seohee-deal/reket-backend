@@ -1,6 +1,9 @@
 # PR·push마다 컴파일과 전체 테스트를 돌린다 (WBS 3.15, #94).
 # 테스트는 Testcontainers(MySQL 8.4, Redis 7.4)로 GitHub 러너의 Docker에서 돌아 .env가 필요 없다.
 # JWT 테스트 키는 build.gradle의 test 태스크가 넣는다.
+# dev push에서 테스트를 통과하면 이미지를 GHCR에 올리고 운영 서버에 배포한다 (WBS 9.8, #99).
+# 개발 중에는 dev만 배포한다. main은 아직 초기 커밋이라 main 배포를 켜 두면 운영이 옛 버전으로 덮일 수 있다.
+# 발표 전에 배포 브랜치를 main으로 바꾼다(image job의 if). PR과 main push에서는 build만 돈다.
 name: CI
 
 on:
@@ -45,3 +48,166 @@ jobs:
           name: test-reports
           path: build/reports/tests/test
           retention-days: 7
+
+  image:
+    name: image (GHCR push)
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ghcr.io/${{ github.repository }}:${{ github.sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # 커밋 SHA 태그로 배포·롤백하고, dev·latest 태그는 브랜치의 최신 이미지를 가리킨다.
+      - name: Image tags
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=sha,format=long,prefix=
+            type=raw,value=dev,enable=${{ github.ref == 'refs/heads/dev' }}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+
+      # 운영 서버(Lightsail)가 x86이라 linux/amd64로 빌드한다.
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # GitHub에 AWS 키·SSH 키를 저장하지 않는다.
+  # OIDC로 배포용 IAM 역할을 맡고(신뢰 정책: 이 레포의 dev·main만), Lightsail이 발급한 임시 SSH 키로 접속한다.
+  # 필요한 레포 Variables: AWS_DEPLOY_ROLE_ARN, AWS_REGION, LIGHTSAIL_INSTANCE
+  deploy:
+    name: deploy (Lightsail)
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # 배포는 겹치지 않게 차례로 실행하고, 진행 중인 배포를 취소하지 않는다.
+    concurrency:
+      group: deploy-backend
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      IMAGE: ${{ needs.image.outputs.image }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      # 몇 분 동안만 유효한 키와 인증서를 받는다. 키 내용은 로그에 출력하지 않는다.
+      - name: Get temporary SSH key
+        env:
+          INSTANCE: ${{ vars.LIGHTSAIL_INSTANCE }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/ssh"
+          mkdir -p "$dir" && chmod 700 "$dir"
+          aws lightsail get-instance-access-details --instance-name "$INSTANCE" --protocol ssh --output json > "$dir/access.json"
+          jq -r '.accessDetails.privateKey' "$dir/access.json" > "$dir/id"
+          jq -r '.accessDetails.certKey' "$dir/access.json" > "$dir/id-cert.pub"
+          chmod 600 "$dir/id"
+          host=$(jq -r '.accessDetails.ipAddress' "$dir/access.json")
+          user=$(jq -r '.accessDetails.username' "$dir/access.json")
+          # Lightsail이 알려준 서버 호스트 키로 접속 대상을 검증한다. 없으면 첫 접속 키를 믿는다.
+          jq -r --arg h "$host" '.accessDetails.hostKeys[]? | "\($h) \(.algorithm) \(.publicKey)"' "$dir/access.json" > "$dir/known_hosts"
+          rm "$dir/access.json"
+          strict=yes
+          if [ ! -s "$dir/known_hosts" ]; then
+            echo "::warning::Lightsail 호스트 키가 없어 첫 접속 키를 믿고 진행합니다."
+            strict=accept-new
+          fi
+          {
+            echo "SSH_DIR=$dir"
+            echo "SSH_TARGET=$user@$host"
+            echo "SSH_STRICT=$strict"
+          } >> "$GITHUB_ENV"
+
+      # 운영 compose·Caddyfile·DB 초기 스크립트를 레포 내용으로 맞추고 app만 새 이미지로 바꾼다.
+      # 서버 ~/reket/.env(운영 비밀값)는 서버에서 직접 관리하며 여기서 만들지 않는다.
+      - name: Deploy
+        run: |
+          set -euo pipefail
+          ssh_opts=(
+            -i "$SSH_DIR/id"
+            -o CertificateFile="$SSH_DIR/id-cert.pub"
+            -o IdentitiesOnly=yes
+            -o UserKnownHostsFile="$SSH_DIR/known_hosts"
+            -o StrictHostKeyChecking="$SSH_STRICT"
+            -o ConnectTimeout=15
+          )
+          tar czf - docker-compose-prod.yml infra/caddy infra/mysql/init \
+            | ssh "${ssh_opts[@]}" "$SSH_TARGET" 'mkdir -p ~/reket && tar xzf - -C ~/reket'
+          # IMAGE는 러너에서 펼쳐 서버로 넘긴다(의도한 동작).
+          # shellcheck disable=SC2029
+          ssh "${ssh_opts[@]}" "$SSH_TARGET" "IMAGE='$IMAGE' bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd ~/reket
+          # 프론트 배포와 겹치면 차례로 실행한다.
+          exec 9> .deploy.lock
+          flock 9
+          if [ ! -f .env ]; then
+            echo "~/reket/.env가 없습니다. 운영 환경변수를 먼저 만들어 주세요." >&2
+            exit 1
+          fi
+          if grep -q '^APP_IMAGE=' .env; then
+            sed -i "s|^APP_IMAGE=.*|APP_IMAGE=${IMAGE}|" .env
+          else
+            echo "APP_IMAGE=${IMAGE}" >> .env
+          fi
+          compose="docker compose -f docker-compose-prod.yml"
+          $compose pull app
+          # --wait: app의 healthcheck가 통과할 때까지 기다린다. 뜨다가 죽거나 시간 안에 응답이 없으면 로그를 남기고 실패한다.
+          # 프론트 이미지가 아직 서버에 없으면(첫 배포) app과 DB·Redis만 띄우고, 있으면 바뀐 서비스를 모두 반영한다.
+          web_image=$(grep '^WEB_IMAGE=' .env | cut -d= -f2- || true)
+          if [ -n "$web_image" ] && docker image inspect "$web_image" > /dev/null 2>&1; then
+            targets=""
+          else
+            targets="app"
+          fi
+          # shellcheck disable=SC2086
+          if ! $compose up -d --wait --wait-timeout 180 $targets; then
+            echo "::error::app이 정상 상태가 되지 않았습니다. 최근 로그를 출력합니다."
+            $compose logs --tail 100 app
+            exit 1
+          fi
+          if [ -z "$targets" ]; then
+            # Caddyfile이 바뀌었을 수 있으니 다시 읽는다(접속은 끊기지 않는다).
+            # 이 스크립트는 표준 입력으로 전달되므로, 표준 입력을 읽는 exec에는 < /dev/null을 붙여 남은 스크립트를 가져가지 않게 한다.
+            # 방금 새로 만든 컨테이너는 이미 새 파일로 떠 있으므로 reload 실패는 배포 실패로 보지 않는다.
+            $compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile < /dev/null \
+              || echo "::warning::caddy reload 실패. 'docker compose -f docker-compose-prod.yml logs caddy'를 확인하세요."
+          fi
+          # 롤백용으로 최근 7일 이미지는 남기고 그보다 오래된 미사용 이미지를 지운다.
+          docker image prune -af --filter "until=168h" > /dev/null
+          $compose ps
+          REMOTE
