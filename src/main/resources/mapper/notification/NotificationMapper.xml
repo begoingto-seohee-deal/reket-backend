@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.goingon.reketbackend.domain.notification.mapper.NotificationMapper">
+
+    <!-- created_at은 Clock 기준 시각을 넣는다 (목록 정렬 기준) -->
+    <insert id="insert"
+            useGeneratedKeys="true"
+            keyProperty="notificationId"
+            keyColumn="notification_id">
+        INSERT INTO notifications (
+            user_id,
+            allocation_id,
+            type,
+            title,
+            content,
+            target_url,
+            created_at
+        )
+        VALUES (
+            #{userId},
+            #{allocationId},
+            #{type},
+            #{title},
+            #{content},
+            #{targetUrl},
+            #{createdAt}
+        )
+    </insert>
+</mapper>

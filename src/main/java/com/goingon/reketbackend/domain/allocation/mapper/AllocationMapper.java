@@ -20,6 +20,12 @@ public interface AllocationMapper {
      */
     List<Long> findUserIdsWithReserved(@Param("productId") Long productId);
 
+    /**
+     * 배정 알림 문구용 상품명. 상품·이벤트·상점 삭제 여부와 상관없이 읽는다.
+     * (삭제 필터가 있는 ProductService 조회는 예외로 배정 전체를 롤백시킬 수 있다)
+     */
+    String findProductName(@Param("productId") Long productId);
+
     Optional<AllocationDetail> findDetailById(@Param("allocationId") Long allocationId);
 
     /**
