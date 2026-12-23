@@ -38,12 +38,11 @@ public class AdmissionController {
     }
 
     /**
-     * 줄에서 나가기 / 입장 반납. 줄에 없어도 200 (다른 삭제 API와 같은 응답 형식).
+     * 줄에서 나가기 / 입장 반납. 줄에 없어도 204 (반복 호출해도 같은 결과, 5.7 합의 정리 12/23).
      */
     @DeleteMapping("/api/v1/events/{eventId}/queue/me")
-    public ResponseEntity<ApiResponse<Void>> leave(@AuthenticationPrincipal Long userId,
-                                                   @PathVariable Long eventId) {
+    public ResponseEntity<Void> leave(@AuthenticationPrincipal Long userId, @PathVariable Long eventId) {
         admissionService.leave(eventId, userId);
-        return ResponseEntity.ok(ApiResponse.ok());
+        return ResponseEntity.noContent().build();
     }
 }

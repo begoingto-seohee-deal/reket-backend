@@ -4,7 +4,7 @@
 |---|---|
 | event, product, order, inventory, quota | A (강예정) |
 | user, category, store, waitlist, allocation, notification | B (박서희) |
-| admission (추후 도입) | B, 구현 전 합의 |
+| admission (접속 대기열, 12/23 합의로 도입) | B |
 | global, application, 설정, build.gradle, DB 스키마, 공통 문서 | 공통 |
 
 - Java 도메인, 해당 resources/mapper XML, 테스트 코드에 동일한 담당 규칙 적용.
