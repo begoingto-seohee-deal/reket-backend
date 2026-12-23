@@ -70,6 +70,11 @@ reket:
     retry-delay: PT1M        # 보류 재고 보완 배정 주기 (ISO-8601). 이벤트 유실·리스너 실패분을 메운다
     expire-delay: PT1M       # 3시간 지난 배정 만료 주기 (ISO-8601)
     close-delay: PT1M        # 재배정 마감 처리 주기 (ISO-8601)
+  # 로그인 비밀번호 비교 동시 실행 제한 (#117). BCrypt가 CPU를 다 써서 대기열·주문이 밀리지 않게 한다. k6 S1로 정한다
+  auth:
+    login:
+      max-concurrent: ${LOGIN_MAX_CONCURRENT:4}   # 동시에 비교하는 로그인 수. 앱 1코어 기준
+      acquire-timeout: PT2S    # 차례를 기다리는 최대 시간. 넘으면 503 (ISO-8601)
   # 접속 대기열 (5.7). 시작값은 합의 5 제안값이고 k6 부하 테스트(5.7.8)로 조정한다
   admission:
     enabled: ${ADMISSION_ENABLED:true}   # 주문 생성 때 입장 확인. 운영은 프론트 대기열 화면 전까지 false(docker-compose-prod.yml)
