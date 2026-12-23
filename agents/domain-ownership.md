@@ -4,6 +4,7 @@
 |---|---|
 | event, product, order, inventory, quota | A (강예정) |
 | user, category, store, waitlist, allocation, notification | B (박서희) |
+| ai (판매자용 AI. `AiTextClient`는 공통으로 쓰고, 기능별 Service는 만든 사람이 담당) | A |
 | admission (접속 대기열, 12/23 합의로 도입) | B |
 | global, application, 설정, build.gradle, DB 스키마, 공통 문서 | 공통 |
 

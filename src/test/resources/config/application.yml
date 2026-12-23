@@ -8,3 +8,6 @@ reket:
     enabled: false           # 주문 생성 입장 확인을 끈다. 기존 주문 테스트는 줄을 서지 않는다. 대기열 주문 테스트만 true로 덮어쓴다 (#110)
   notification:
     push-async: false        # 알림 SSE 전송을 같은 스레드에서 실행(#90). 커밋 직후 전송을 바로 확인하는 테스트용.
+  ai:
+    api-key: test-key        # 로컬 .env의 실제 키를 덮어써, 테스트가 외부 AI를 부르거나 크레딧을 쓰지 않게 한다.
+    base-url: http://localhost:1
