@@ -4,6 +4,7 @@ import com.goingon.reketbackend.domain.product.dto.request.CreateProductRequest;
 import com.goingon.reketbackend.domain.product.dto.request.UpdateProductRequest;
 import com.goingon.reketbackend.domain.product.dto.response.ProductDetailResponse;
 import com.goingon.reketbackend.domain.product.dto.response.ProductListResponse;
+import com.goingon.reketbackend.domain.product.dto.response.ProductStockStatusResponse;
 
 import java.util.List;
 
@@ -21,6 +22,9 @@ public interface ProductService {
 
     // 이벤트별 상품 목록 조회
     List<ProductListResponse> getProductsByEventId(Long eventId);
+
+    // 판매자용 이벤트 상품별 재고 현황 조회 (상점 소유자만)
+    List<ProductStockStatusResponse> getStockStatuses(Long userId, Long eventId);
 
     // 상품 정보 수정
     ProductDetailResponse updateProduct(

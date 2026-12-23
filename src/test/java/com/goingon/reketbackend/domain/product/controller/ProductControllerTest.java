@@ -32,6 +32,7 @@ class ProductControllerTest extends ProductFixture {
 
     private static final String LIST = "/api/v1/events/{eventId}/products";
     private static final String ITEM = "/api/v1/products/{productId}";
+    private static final String STOCKS = "/api/v1/events/{eventId}/products/stocks";
     private static final String BODY = """
         {"name":"신상품","price":1200,"purchaseLimit":3,"initialStock":8}
         """;
@@ -70,6 +71,59 @@ class ProductControllerTest extends ProductFixture {
             .andExpect(jsonPath("$.data.productId").value(equalTo(productId), Long.class))
             .andExpect(jsonPath("$.data.availableStock").value(10))
             .andExpect(jsonPath("$.data.isDeleted").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("상점 소유자는 상품별 재고 현황을 상품 ID 순서로 조회하고, 삭제한 상품은 빠진다")
+    void stockStatuses() throws Exception {
+        jdbc.update("""
+            UPDATE inventories SET available_stock = 1, hold_stock = 2, confirmed_stock = 3, pending_stock = 4
+            WHERE product_id = ?
+            """, productId);
+        long second = createProduct();
+        stock(second, 5, 0, 0, 0);
+        long removed = createProduct();
+        stock(removed, 7, 0, 0, 0);
+        jdbc.update("UPDATE products SET is_deleted = TRUE WHERE product_id = ?", removed);
+
+        mvc.perform(get(STOCKS, eventId).header(HttpHeaders.AUTHORIZATION, owner))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data.length()").value(2))
+            .andExpect(jsonPath("$.data[0].productId").value(equalTo(productId), Long.class))
+            .andExpect(jsonPath("$.data[0].name").value("상품"))
+            .andExpect(jsonPath("$.data[0].totalStock").value(10))
+            .andExpect(jsonPath("$.data[0].availableStock").value(1))
+            .andExpect(jsonPath("$.data[0].holdStock").value(2))
+            .andExpect(jsonPath("$.data[0].confirmedStock").value(3))
+            .andExpect(jsonPath("$.data[0].pendingStock").value(4))
+            .andExpect(jsonPath("$.data[1].productId").value(equalTo(second), Long.class))
+            .andExpect(jsonPath("$.data[1].availableStock").value(5));
+    }
+
+    @Test
+    @DisplayName("상품이 없는 이벤트의 재고 현황은 빈 목록이고, 없는 이벤트는 404다")
+    void stockStatusesEmptyOrMissing() throws Exception {
+        jdbc.update("UPDATE products SET is_deleted = TRUE WHERE event_id = ?", eventId);
+        mvc.perform(get(STOCKS, eventId).header(HttpHeaders.AUTHORIZATION, owner))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.length()").value(0));
+
+        assertError(mvc.perform(get(STOCKS, Long.MAX_VALUE).header(HttpHeaders.AUTHORIZATION, owner)),
+            404, "EVENT_NOT_FOUND");
+    }
+
+    @Test
+    @DisplayName("재고 현황은 비로그인 401, 상점 소유자가 아니면 403이고 수량을 내려주지 않는다")
+    void stockStatusesOwnerOnly(@Autowired JwtProvider jwt) throws Exception {
+        assertError(mvc.perform(get(STOCKS, eventId)), 401, "UNAUTHORIZED");
+
+        jdbc.update("""
+            INSERT INTO users(email, password, name, phone_number) VALUES (?, 'unused', '다른 사용자', '01012345678')
+            """, UUID.randomUUID() + "@example.test");
+        String other = "Bearer " + jwt.createAccessToken(jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class));
+        assertError(mvc.perform(get(STOCKS, eventId).header(HttpHeaders.AUTHORIZATION, other)),
+            403, "STORE_ACCESS_DENIED");
     }
 
     @Test
