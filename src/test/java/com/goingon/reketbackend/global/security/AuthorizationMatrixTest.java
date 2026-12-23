@@ -207,15 +207,26 @@ class AuthorizationMatrixTest {
                 Endpoint.of(HttpMethod.POST, "/api/v1/events/" + eventId + "/products", productBody()),
                 Endpoint.of(HttpMethod.PATCH, "/api/v1/products/" + productId, "{\"name\":\"권한 수정\"}"),
                 Endpoint.of(HttpMethod.GET, "/api/v1/events/" + eventId + "/products/stocks"),
-                // 판매자용 AI (#126, #130): 상점·이벤트 주인만. AI는 mock이라 주인은 200
-                Endpoint.of(HttpMethod.POST, "/api/v1/ai/event-descriptions",
-                        "{\"storeId\":%d,\"title\":\"권한 소개글\",\"tone\":\"FRIENDLY\"}".formatted(storeId)),
-                Endpoint.of(HttpMethod.POST, "/api/v1/events/" + eventId + "/ai/analysis",
-                        "{\"question\":\"어떤 상품이 잘 팔렸나요?\"}"),
+                // 판매자용 AI (#126, #128): 상점·이벤트 주인만
+                aiEndpoints().get(0),
+                aiEndpoints().get(1),
                 // 삭제는 맨 뒤에, 하위 리소스부터 (앞에서 지우면 뒤 API가 권한 검사 전에 404가 난다)
                 Endpoint.of(HttpMethod.DELETE, "/api/v1/products/" + productId),
                 Endpoint.of(HttpMethod.DELETE, "/api/v1/events/" + eventId),
                 Endpoint.of(HttpMethod.DELETE, "/api/v1/stores/" + storeId)
+        );
+    }
+
+    /**
+     * 판매자용 AI API (#126, #128). AI는 mock이라 주인 요청은 200이어야 한다.
+     * 주인 통과 기준(401·403·404·500이 아님)만으로는 AI가 실패한 502도 통과하므로 이 API들은 200을 따로 확인한다.
+     */
+    private List<Endpoint> aiEndpoints() {
+        return List.of(
+                Endpoint.of(HttpMethod.POST, "/api/v1/ai/event-descriptions",
+                        "{\"storeId\":%d,\"title\":\"권한 소개글\",\"tone\":\"FRIENDLY\"}".formatted(storeId)),
+                Endpoint.of(HttpMethod.POST, "/api/v1/events/" + eventId + "/ai/analysis",
+                        "{\"question\":\"어떤 상품이 잘 팔렸나요?\"}")
         );
     }
 
@@ -355,8 +366,14 @@ class AuthorizationMatrixTest {
             softly.assertThat(code(response)).as(endpoint + " [다른 판매자] code").isEqualTo("STORE_ACCESS_DENIED");
         }
         String owner = bearer(sellerA);
+        List<Endpoint> ai = aiEndpoints();
         for (Endpoint endpoint : sellerOwnedEndpoints()) {
-            softly.assertThat(perform(endpoint, owner).getStatus()).as(endpoint + " [주인]").isNotIn(401, 403, 404, 500);
+            int status = perform(endpoint, owner).getStatus();
+            if (ai.contains(endpoint)) {
+                softly.assertThat(status).as(endpoint + " [주인, AI 끝까지 성공]").isEqualTo(200);
+            } else {
+                softly.assertThat(status).as(endpoint + " [주인]").isNotIn(401, 403, 404, 500);
+            }
         }
         softly.assertAll();
     }
