@@ -29,7 +29,7 @@ class AiDescriptionServiceImplTest {
         AiProperties properties = new AiProperties("", "https://ai.test/v1", "test-model",
                 Duration.ofSeconds(1), Duration.ofSeconds(1), 700, 30);
         AiDescriptionService service = new AiDescriptionServiceImpl(
-                mock(StoreService.class), aiUsageStore, aiTextClient, properties, Clock.systemUTC());
+                mock(StoreService.class), new AiUsageLimiter(aiUsageStore, properties, Clock.systemUTC()), aiTextClient);
 
         assertThatThrownBy(() -> service.generate(1L,
                 new GenerateDescriptionRequest(1L, "딸기 모찌", null, DescriptionTone.FRIENDLY)))

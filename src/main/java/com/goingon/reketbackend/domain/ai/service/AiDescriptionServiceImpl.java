@@ -1,18 +1,11 @@
 package com.goingon.reketbackend.domain.ai.service;
 
 import com.goingon.reketbackend.domain.ai.client.AiTextClient;
-import com.goingon.reketbackend.domain.ai.config.AiProperties;
 import com.goingon.reketbackend.domain.ai.dto.request.GenerateDescriptionRequest;
 import com.goingon.reketbackend.domain.ai.dto.response.GenerateDescriptionResponse;
-import com.goingon.reketbackend.domain.ai.exception.AiErrorCode;
-import com.goingon.reketbackend.domain.ai.store.AiUsageStore;
 import com.goingon.reketbackend.domain.store.service.StoreService;
-import com.goingon.reketbackend.global.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-
-import java.time.Clock;
-import java.time.LocalDate;
 
 /**
  * 트랜잭션을 열지 않는다. 소유자 확인은 StoreService의 짧은 트랜잭션으로 끝내고, AI 응답을 기다리는 동안 DB 연결을 쥐지 않는다.
@@ -46,26 +39,17 @@ public class AiDescriptionServiceImpl implements AiDescriptionService {
             """;
 
     private final StoreService storeService;
-    private final AiUsageStore aiUsageStore;
+    private final AiUsageLimiter aiUsageLimiter;
     private final AiTextClient aiTextClient;
-    private final AiProperties properties;
-    private final Clock clock;
 
     @Override
     public GenerateDescriptionResponse generate(Long userId, GenerateDescriptionRequest request) {
         // 1. 다른 판매자의 상점이면 횟수를 쓰거나 외부를 호출하기 전에 거절한다.
         storeService.validateOwner(request.storeId(), userId);
 
-        if (!properties.isConfigured()) {
-            throw new BusinessException(AiErrorCode.AI_NOT_CONFIGURED);
-        }
+        aiUsageLimiter.use(userId);
 
-        // 2. 실패한 호출도 비용이 들 수 있어, 결과와 관계없이 호출 전에 센다.
-        if (aiUsageStore.increase(LocalDate.now(clock), userId) > properties.dailyLimit()) {
-            throw new BusinessException(AiErrorCode.AI_DAILY_LIMIT_EXCEEDED);
-        }
-
-        // 3. 초안만 돌려준다. 판매자가 이벤트를 저장할 때 기존 이벤트 API로 반영된다.
+        // 2. 초안만 돌려준다. 판매자가 이벤트를 저장할 때 기존 이벤트 API로 반영된다.
         String description = aiTextClient.generate(
                 INSTRUCTIONS.formatted(request.tone().getGuide()), buildInput(request));
         return new GenerateDescriptionResponse(description);

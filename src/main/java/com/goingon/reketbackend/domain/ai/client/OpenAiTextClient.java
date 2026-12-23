@@ -29,6 +29,7 @@ public class OpenAiTextClient implements AiTextClient {
 
     private static final String STATUS_COMPLETED = "completed";
     private static final String CONTENT_OUTPUT_TEXT = "output_text";
+    private static final String SPECIAL_TOKEN_PREFIX = "<|";
 
     private final RestClient aiRestClient;
     private final AiProperties properties;
@@ -70,6 +71,11 @@ public class OpenAiTextClient implements AiTextClient {
         String text = result.outputText();
         if (text.isBlank()) {
             log.error("AI 응답에 글이 없음");
+            throw new BusinessException(AiErrorCode.AI_GENERATION_FAILED);
+        }
+        // 드물게 "TTS<|endoftext|>"처럼 모델 내부 기호와 깨진 글자가 섞여 온다. 어디까지 정상인지 알 수 없어 쓰지 않는다.
+        if (text.contains(SPECIAL_TOKEN_PREFIX)) {
+            log.error("AI 응답에 모델 내부 기호가 섞임");
             throw new BusinessException(AiErrorCode.AI_GENERATION_FAILED);
         }
         return text;

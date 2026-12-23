@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.goingon.reketbackend.domain.ai.mapper.AiSalesMapper">
+
+    <!--
+        주문과 대기는 상품별로 먼저 합친 뒤 붙인다. 바로 조인하면 주문 수 x 대기 수만큼 행이 늘어 합계가 부풀려진다.
+        만료 처리 전이라도 만료 시각이 지난 RESERVED는 EXPIRED로 취급한다. (주문 목록과 같은 기준)
+    -->
+    <select id="findProductSales" resultType="com.goingon.reketbackend.domain.ai.dto.ProductSales">
+        SELECT
+            p.name,
+            p.price,
+            i.total_stock,
+            i.available_stock,
+            i.hold_stock,
+            i.confirmed_stock,
+            i.pending_stock,
+            COALESCE(o.confirmed_amount, 0) AS confirmed_amount,
+            COALESCE(o.cancelled_quantity, 0) AS cancelled_quantity,
+            COALESCE(o.expired_quantity, 0) AS expired_quantity,
+            COALESCE(w.waiting_count, 0) AS waiting_count,
+            COALESCE(w.waiting_quantity, 0) AS waiting_quantity
+        FROM products p
+        JOIN inventories i ON i.product_id = p.product_id
+        LEFT JOIN (
+            SELECT
+                oi.product_id,
+                SUM(CASE WHEN o.status = 'CONFIRMED' THEN oi.unit_price * oi.quantity ELSE 0 END) AS confirmed_amount,
+                SUM(CASE WHEN o.status = 'CANCELLED' THEN oi.quantity ELSE 0 END) AS cancelled_quantity,
+                SUM(CASE WHEN o.status = 'EXPIRED' OR (o.status = 'RESERVED' AND o.expires_at &lt;= #{now})
+                    THEN oi.quantity ELSE 0 END) AS expired_quantity
+            FROM orders o
+            JOIN order_items oi ON oi.order_id = o.order_id
+            WHERE o.event_id = #{eventId}
+            GROUP BY oi.product_id
+        ) o ON o.product_id = p.product_id
+        LEFT JOIN (
+            SELECT
+                wl.product_id,
+                COUNT(*) AS waiting_count,
+                SUM(wl.remaining_quantity) AS waiting_quantity
+            FROM waitlists wl
+            JOIN products wp ON wp.product_id = wl.product_id
+            WHERE wp.event_id = #{eventId}
+              AND wl.status = 'ACTIVE'
+              AND wl.remaining_quantity > 0
+            GROUP BY wl.product_id
+        ) w ON w.product_id = p.product_id
+        WHERE p.event_id = #{eventId}
+          AND p.is_deleted = FALSE
+        ORDER BY p.product_id ASC
+    </select>
+</mapper>
