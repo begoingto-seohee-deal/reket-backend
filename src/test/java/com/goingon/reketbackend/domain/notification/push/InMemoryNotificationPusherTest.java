@@ -9,6 +9,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -59,6 +61,39 @@ class InMemoryNotificationPusherTest {
         pusher.push(1L, notification(10L));
 
         assertThat(pusher.connectionCount(1L)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("마지막 연결 정리와 새 연결이 동시에 일어나도 새 연결은 항상 목록에 남는다 (PR #69 리뷰: 새로고침 경쟁)")
+    void connectSurvivesConcurrentRemove() throws Exception {
+        int rounds = 20_000;
+        CyclicBarrier barrier = new CyclicBarrier(2);
+        AtomicInteger lost = new AtomicInteger();
+        for (int round = 0; round < rounds; round++) {
+            long userId = round;
+            SseEmitter previous = pusher.connect(userId);
+            SseEmitter[] next = new SseEmitter[1];
+            Thread closer = new Thread(() -> {
+                awaitQuietly(barrier);
+                pusher.remove(userId, previous);   // 이전 연결 정리 (목록이 비면 맵에서 빠짐)
+            });
+            closer.start();
+            awaitQuietly(barrier);
+            next[0] = pusher.connect(userId);      // 새로고침으로 다시 연결
+            closer.join();
+            if (!pusher.isRegistered(userId, next[0])) {
+                lost.incrementAndGet();
+            }
+        }
+        assertThat(lost.get()).as("목록에서 사라진 새 연결 수").isZero();
+    }
+
+    private static void awaitQuietly(CyclicBarrier barrier) {
+        try {
+            barrier.await();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static NotificationResponse notification(Long id) {

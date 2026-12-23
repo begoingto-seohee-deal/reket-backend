@@ -154,20 +154,27 @@ class NotificationServiceImplTest {
     }
 
     @Test
-    @DisplayName("구독: Last-Event-ID가 없으면 연결만, 있으면 그 뒤 알림을 최대 개수만큼 조회해 이 연결에만 다시 보낸다")
+    @DisplayName("구독: Last-Event-ID가 없으면 연결만, 있으면 그 뒤 최신 알림을 최대 개수만큼 조회해 오래된 순서로 이 연결에만 보낸다")
     void subscribeReplay() {
         SseEmitter first = new SseEmitter();
         SseEmitter second = new SseEmitter();
         given(notificationPusher.connect(OWNER)).willReturn(first, second);
-        given(notificationMapper.findAllByUserIdAfter(OWNER, 40L, NotificationServiceImpl.REPLAY_LIMIT))
-                .willReturn(List.of(notification(null)));
+        // 매퍼는 최신순으로 준다 (102, 101) → 보낼 때는 오래된 순서 (101, 102)
+        given(notificationMapper.findLatestByUserIdAfter(OWNER, 40L, NotificationServiceImpl.REPLAY_LIMIT))
+                .willReturn(new java.util.ArrayList<>(List.of(notificationWithId(102L), notificationWithId(101L))));
 
         assertThat(notificationService.subscribe(OWNER, null)).isSameAs(first);
-        verify(notificationMapper, never()).findAllByUserIdAfter(anyLong(), anyLong(), anyInt());
+        verify(notificationMapper, never()).findLatestByUserIdAfter(anyLong(), anyLong(), anyInt());
 
         assertThat(notificationService.subscribe(OWNER, 40L)).isSameAs(second);
-        verify(notificationPusher).replay(eq(OWNER), eq(second), argThat(list -> list.size() == 1
-                && list.get(0).notificationId().equals(NOTIFICATION_ID)));
+        verify(notificationPusher).replay(eq(OWNER), eq(second), argThat(list -> list.size() == 2
+                && list.get(0).notificationId().equals(101L) && list.get(1).notificationId().equals(102L)));
+    }
+
+    private static Notification notificationWithId(Long id) {
+        Notification notification = notification(null);
+        ReflectionTestUtils.setField(notification, "notificationId", id);
+        return notification;
     }
 
     private static Notification notification(LocalDateTime readAt) {

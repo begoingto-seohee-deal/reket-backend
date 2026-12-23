@@ -36,6 +36,7 @@ public interface NotificationService {
 
     /**
      * 실시간 알림 구독 (5.6.6). lastEventId가 있으면(재연결) 그 뒤에 만든 알림을 먼저 보낸다.
+     * 놓친 알림이 너무 많으면 최신 알림을 우선해서 최대 개수만 보내고, 그보다 오래된 것은 목록 조회로 본다.
      * 연결을 먼저 등록하고 놓친 알림을 조회하므로, 그 사이에 생긴 알림은 두 번 갈 수 있다. 클라이언트는 이벤트 ID로 거른다.
      */
     SseEmitter subscribe(Long userId, Long lastEventId);

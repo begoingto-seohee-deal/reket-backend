@@ -8,6 +8,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -34,12 +35,18 @@ public class InMemoryNotificationPusher implements NotificationPusher {
     @Override
     public SseEmitter connect(Long userId) {
         SseEmitter emitter = new SseEmitter(TIMEOUT.toMillis());
-        List<SseEmitter> userConnections = connections.computeIfAbsent(userId, id -> new CopyOnWriteArrayList<>());
-        userConnections.add(emitter);
-        while (userConnections.size() > MAX_CONNECTIONS_PER_USER) {
-            SseEmitter oldest = userConnections.remove(0);
-            oldest.complete();
-        }
+        // 목록 꺼내기와 추가를 compute 한 번 안에서 한다. 따로 하면 그 사이 remove()가 마지막 연결을 지우며 목록을
+        // 맵에서 빼고, 새 연결은 버려진 목록에 들어가 알림·heartbeat를 못 받는다(PR #69 리뷰, 새로고침 시 재현).
+        List<SseEmitter> evicted = new ArrayList<>();
+        connections.compute(userId, (id, current) -> {
+            List<SseEmitter> userConnections = current == null ? new CopyOnWriteArrayList<>() : current;
+            userConnections.add(emitter);
+            while (userConnections.size() > MAX_CONNECTIONS_PER_USER) {
+                evicted.add(userConnections.remove(0));
+            }
+            return userConnections;
+        });
+        evicted.forEach(SseEmitter::complete);   // 맵 잠금 밖에서 닫는다 (완료 콜백이 remove를 부를 수 있음)
         emitter.onCompletion(() -> remove(userId, emitter));
         emitter.onTimeout(() -> {
             // 직접 정상 종료해야 시간 초과가 예외(AsyncRequestTimeoutException)로 번지지 않는다
@@ -86,6 +93,10 @@ public class InMemoryNotificationPusher implements NotificationPusher {
         return connections.getOrDefault(userId, List.of()).size();
     }
 
+    boolean isRegistered(Long userId, SseEmitter emitter) {
+        return connections.getOrDefault(userId, List.of()).contains(emitter);
+    }
+
     private void send(Long userId, SseEmitter emitter, SseEmitter.SseEventBuilder event) {
         try {
             emitter.send(event);
@@ -97,7 +108,7 @@ public class InMemoryNotificationPusher implements NotificationPusher {
         }
     }
 
-    private void remove(Long userId, SseEmitter emitter) {
+    void remove(Long userId, SseEmitter emitter) {
         connections.computeIfPresent(userId, (id, userConnections) -> {
             userConnections.remove(emitter);
             return userConnections.isEmpty() ? null : userConnections;

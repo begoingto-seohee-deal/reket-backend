@@ -135,6 +135,31 @@ class NotificationStreamIntegrationTest {
     }
 
     @Test
+    @DisplayName("놓친 알림이 최대 개수보다 많으면 최신 알림을 남기고 보낸다 (오래된 것이 빠지고 최신은 빠지지 않음)")
+    void replayKeepsLatestWhenOverLimit() throws Exception {
+        int limit = 100;   // NotificationServiceImpl.REPLAY_LIMIT
+        for (int i = 0; i < limit + 5; i++) {
+            jdbcTemplate.update("""
+                    INSERT INTO notifications (user_id, type, title, content, created_at)
+                    VALUES (?, 'ALLOCATION_RESERVED', '제목', '내용', ?)""", userId, LocalDateTime.of(2026, 12, 23, 9, 0));
+        }
+        List<Long> ids = jdbcTemplate.queryForList(
+                "SELECT notification_id FROM notifications WHERE user_id = ? ORDER BY notification_id", Long.class, userId);
+        long lastSeen = ids.get(0) - 1;   // 105개를 모두 놓친 상황
+
+        BlockingQueue<String> lines = connect(lastSeen);
+
+        assertThat(nextEventName(lines)).isEqualTo("connected");
+        assertThat(nextEvent(lines)).as("가장 오래된 5개는 빠지고 6번째부터").contains("id:" + ids.get(5));
+        List<String> last = null;
+        for (int i = 1; i < limit; i++) {
+            last = nextEvent(lines);
+        }
+        assertThat(last).as("마지막은 가장 최신 알림").contains("id:" + ids.getLast());
+        assertThat(lines.poll(1, TimeUnit.SECONDS)).isNull();
+    }
+
+    @Test
     @DisplayName("다른 사용자의 알림은 받지 않는다")
     void onlyOwnNotifications() throws Exception {
         BlockingQueue<String> lines = connect(null);

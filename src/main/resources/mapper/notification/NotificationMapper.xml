@@ -67,13 +67,14 @@
         WHERE user_id = #{userId}
     </select>
 
-    <select id="findAllByUserIdAfter"
+    <!-- 놓친 알림이 limit보다 많을 때 최신 알림이 빠지지 않도록 최신순으로 자른다 -->
+    <select id="findLatestByUserIdAfter"
             resultType="com.goingon.reketbackend.domain.notification.entity.Notification">
         SELECT <include refid="columns"/>
         FROM notifications
         WHERE user_id = #{userId}
         AND notification_id &gt; #{afterId}
-        ORDER BY notification_id ASC
+        ORDER BY notification_id DESC
         LIMIT #{limit}
     </select>
 

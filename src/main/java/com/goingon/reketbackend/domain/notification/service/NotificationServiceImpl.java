@@ -25,7 +25,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class NotificationServiceImpl implements NotificationService {
 
-    /** 재연결 시 한 번에 다시 보내는 최대 개수. 더 오래된 알림은 목록 조회로 본다. */
+    /** 재연결 시 한 번에 다시 보내는 최대 개수. 넘으면 최신 알림을 남기고 오래된 것은 목록 조회로 본다. */
     static final int REPLAY_LIMIT = 100;
 
     private final NotificationMapper notificationMapper;
@@ -83,8 +83,10 @@ public class NotificationServiceImpl implements NotificationService {
         // 트랜잭션 없이 처리한다. 연결이 열려 있는 동안 DB 커넥션을 잡지 않기 위해서다.
         SseEmitter emitter = notificationPusher.connect(userId);
         if (lastEventId != null) {
+            // 최신 REPLAY_LIMIT개를 최신순으로 받아, 오래된 순서로 뒤집어 보낸다
             List<NotificationResponse> missed = notificationMapper
-                    .findAllByUserIdAfter(userId, lastEventId, REPLAY_LIMIT)
+                    .findLatestByUserIdAfter(userId, lastEventId, REPLAY_LIMIT)
+                    .reversed()
                     .stream()
                     .map(NotificationResponse::from)
                     .toList();

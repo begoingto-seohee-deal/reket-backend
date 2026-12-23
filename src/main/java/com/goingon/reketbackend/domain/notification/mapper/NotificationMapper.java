@@ -28,9 +28,10 @@ public interface NotificationMapper {
     long countByUserId(@Param("userId") Long userId);
 
     /**
-     * SSE 재연결용. afterId보다 뒤에 만든 내 알림을 오래된 순서로 (notification_id는 생성 순서).
+     * SSE 재연결용. afterId보다 뒤에 만든 내 알림 중 **최신** limit개를 최신순으로 (notification_id는 생성 순서).
+     * 놓친 알림이 limit보다 많으면 오래된 것이 빠지고 최신 알림은 빠지지 않는다. 보낼 때는 호출자가 오래된 순서로 뒤집는다.
      */
-    List<Notification> findAllByUserIdAfter(@Param("userId") Long userId,
+    List<Notification> findLatestByUserIdAfter(@Param("userId") Long userId,
                                             @Param("afterId") Long afterId,
                                             @Param("limit") int limit);
 
