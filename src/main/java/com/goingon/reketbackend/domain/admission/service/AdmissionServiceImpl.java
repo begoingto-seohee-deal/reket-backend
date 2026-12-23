@@ -1,13 +1,17 @@
 package com.goingon.reketbackend.domain.admission.service;
 
+import com.goingon.reketbackend.domain.admission.config.AdmissionProperties;
 import com.goingon.reketbackend.domain.admission.dto.response.AdmissionResponse;
 import com.goingon.reketbackend.domain.admission.exception.AdmissionErrorCode;
 import com.goingon.reketbackend.domain.admission.store.AdmissionQueueStore;
+import com.goingon.reketbackend.domain.admission.store.AdmissionQueueStore.AdmitResult;
+import com.goingon.reketbackend.domain.admission.store.AdmissionQueueStore.OngoingEvent;
 import com.goingon.reketbackend.domain.admission.store.AdmissionQueueStore.QueueState;
 import com.goingon.reketbackend.domain.event.dto.response.EventDetailResponse;
 import com.goingon.reketbackend.domain.event.service.EventService;
 import com.goingon.reketbackend.global.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
@@ -17,6 +21,7 @@ import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AdmissionServiceImpl implements AdmissionService {
@@ -26,6 +31,7 @@ public class AdmissionServiceImpl implements AdmissionService {
 
     private final AdmissionQueueStore queueStore;
     private final EventService eventService;
+    private final AdmissionProperties properties;
     private final Clock clock;
 
     /**
@@ -42,8 +48,17 @@ public class AdmissionServiceImpl implements AdmissionService {
         if (!period.contains(now)) {
             throw new BusinessException(AdmissionErrorCode.ADMISSION_NOT_ON_SALE);
         }
-        long expireAt = period.endAt().plus(KEY_RETENTION_AFTER_END).atZone(clock.getZone()).toEpochSecond();
-        return toResponse(queueStore.enter(eventId, userId, nowMillis(), expireAt));
+        long saleEndMillis = toMillis(period.endAt());
+        long nowMillis = nowMillis();
+        queueStore.registerEvent(eventId, saleEndMillis);
+        QueueState state = queueStore.enter(eventId, userId, nowMillis, expireAt(saleEndMillis));
+
+        // 빈자리가 있을 수 있으면 바로 입장시킨다. 사람이 적을 때 입장 스케줄러(1초)를 기다리지 않게
+        if (state.isWaiting() && state.rank() <= properties.maxAdmitted()) {
+            admit(eventId, saleEndMillis, nowMillis);
+            state = queueStore.status(eventId, userId, nowMillis);
+        }
+        return toResponse(state);
     }
 
     @Override
@@ -60,6 +75,34 @@ public class AdmissionServiceImpl implements AdmissionService {
         queueStore.leave(eventId, userId);
     }
 
+    /**
+     * 판매가 끝난 이벤트는 입장시키지 않는다(입장해도 주문할 수 없음). 이미 입장한 사람은 입장 만료까지 그대로 둔다.
+     * 한 이벤트가 실패해도 다른 이벤트는 계속 처리한다.
+     */
+    @Override
+    public void admitOngoingEvents() {
+        long nowMillis = nowMillis();
+        for (OngoingEvent event : queueStore.ongoingEvents(nowMillis)) {
+            try {
+                admit(event.eventId(), event.saleEndMillis(), nowMillis);
+            } catch (RuntimeException e) {
+                log.error("접속 대기열 입장 처리 실패 eventId={}", event.eventId(), e);
+            }
+        }
+    }
+
+    private void admit(Long eventId, long saleEndMillis, long nowMillis) {
+        AdmitResult result = queueStore.admit(eventId, nowMillis,
+                properties.maxAdmitted(),
+                nowMillis + properties.admittedTtl().toMillis(),
+                nowMillis - properties.dropAfter().toMillis(),
+                properties.admitScanLimit(),
+                expireAt(saleEndMillis));
+        if (result.dropped() > 0) {
+            log.info("접속 대기열 이탈 처리 eventId={}, 입장={}, 이탈={}", eventId, result.admitted(), result.dropped());
+        }
+    }
+
     private SalePeriod salePeriod(Long eventId, LocalDateTime now) {
         SalePeriod cached = onSalePeriods.get(eventId);
         if (cached != null) {
@@ -74,6 +117,14 @@ public class AdmissionServiceImpl implements AdmissionService {
             onSalePeriods.put(eventId, period);
         }
         return period;
+    }
+
+    private long expireAt(long saleEndMillis) {
+        return Instant.ofEpochMilli(saleEndMillis).plus(KEY_RETENTION_AFTER_END).getEpochSecond();
+    }
+
+    private long toMillis(LocalDateTime dateTime) {
+        return dateTime.atZone(clock.getZone()).toInstant().toEpochMilli();
     }
 
     private long nowMillis() {

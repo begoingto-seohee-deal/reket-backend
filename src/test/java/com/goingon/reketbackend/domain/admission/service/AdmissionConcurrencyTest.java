@@ -33,7 +33,8 @@ import static org.mockito.BDDMockito.given;
  * 접속 대기열 동시 진입 (5.7 ①, #103). 실제 Redis(Testcontainers)에서 여러 스레드가 한꺼번에 줄을 선다.
  * 이벤트 조회는 줄 동작과 무관해서 mock으로 판매 중인 이벤트를 돌려준다. 이벤트 ID는 테스트마다 새로 써서 키가 섞이지 않는다.
  */
-@SpringBootTest
+// 줄 순번만 확인하는 테스트라 바로 입장되지 않게 최대 입장 인원을 0으로 둔다 (입장 처리는 AdmissionAdmitTest)
+@SpringBootTest(properties = "reket.admission.max-admitted=0")
 @Import(TestcontainersConfiguration.class)
 class AdmissionConcurrencyTest {
 

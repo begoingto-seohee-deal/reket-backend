@@ -40,7 +40,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 접속 대기열 API 통합 테스트 (5.7 ①, #103). 줄은 실제 Redis, 이벤트는 실제 MySQL(Testcontainers)을 쓴다.
  * DB는 @Transactional로 롤백되고, Redis 키는 이벤트마다 달라서(자동 증가 ID) 테스트끼리 섞이지 않는다.
  */
-@SpringBootTest
+// 줄 순번만 확인하는 테스트라 바로 입장되지 않게 최대 입장 인원을 0으로 둔다 (입장 처리는 AdmissionAdmitTest)
+@SpringBootTest(properties = "reket.admission.max-admitted=0")
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 @Transactional
