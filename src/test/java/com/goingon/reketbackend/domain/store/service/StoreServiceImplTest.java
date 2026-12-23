@@ -2,6 +2,7 @@ package com.goingon.reketbackend.domain.store.service;
 
 import com.goingon.reketbackend.domain.category.exception.CategoryErrorCode;
 import com.goingon.reketbackend.domain.category.service.CategoryService;
+import com.goingon.reketbackend.domain.event.service.OpenEventChecker;
 import com.goingon.reketbackend.domain.store.dto.request.StoreRequest;
 import com.goingon.reketbackend.domain.store.entity.Store;
 import com.goingon.reketbackend.domain.store.exception.StoreErrorCode;
@@ -24,6 +25,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class StoreServiceImplTest {
@@ -39,6 +41,9 @@ class StoreServiceImplTest {
 
     @Mock
     private CategoryService categoryService;
+
+    @Mock
+    private OpenEventChecker openEventChecker;
 
     @InjectMocks
     private StoreServiceImpl storeService;
@@ -62,9 +67,9 @@ class StoreServiceImplTest {
     }
 
     @Test
-    @DisplayName("소유자면 validateOwner가 통과한다")
+    @DisplayName("소유자면 validateOwner가 통과한다 (상점 행 공유 잠금 조회)")
     void validateOwner() {
-        given(storeMapper.findById(STORE_ID)).willReturn(Optional.of(ownedStore()));
+        given(storeMapper.findByIdForShare(STORE_ID)).willReturn(Optional.of(ownedStore()));
 
         assertThatCode(() -> storeService.validateOwner(STORE_ID, OWNER_ID)).doesNotThrowAnyException();
     }
@@ -72,7 +77,7 @@ class StoreServiceImplTest {
     @Test
     @DisplayName("소유자가 아니면 validateOwner에서 STORE_ACCESS_DENIED 예외가 발생한다")
     void validateOwnerDenied() {
-        given(storeMapper.findById(STORE_ID)).willReturn(Optional.of(ownedStore()));
+        given(storeMapper.findByIdForShare(STORE_ID)).willReturn(Optional.of(ownedStore()));
 
         assertThatThrownBy(() -> storeService.validateOwner(STORE_ID, OTHER_ID))
                 .isInstanceOf(BusinessException.class)
@@ -83,7 +88,7 @@ class StoreServiceImplTest {
     @Test
     @DisplayName("없거나 삭제된 상점이면 validateOwner에서 STORE_NOT_FOUND 예외가 발생한다")
     void validateOwnerNotFound() {
-        given(storeMapper.findById(STORE_ID)).willReturn(Optional.empty());
+        given(storeMapper.findByIdForShare(STORE_ID)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> storeService.validateOwner(STORE_ID, OWNER_ID))
                 .isInstanceOf(BusinessException.class)
@@ -117,27 +122,63 @@ class StoreServiceImplTest {
     }
 
     @Test
-    @DisplayName("소유자가 아니면 삭제하지 않고 STORE_ACCESS_DENIED 예외가 발생한다")
+    @DisplayName("소유자가 아니면 이벤트를 확인하지 않고 삭제하지 않으며 STORE_ACCESS_DENIED")
     void deleteNotOwner() {
-        given(storeMapper.findById(STORE_ID)).willReturn(Optional.of(ownedStore()));
+        given(storeMapper.findByIdForUpdate(STORE_ID)).willReturn(Optional.of(ownedStore()));
 
         assertThatThrownBy(() -> storeService.delete(OTHER_ID, STORE_ID))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(StoreErrorCode.STORE_ACCESS_DENIED);
 
+        verifyNoInteractions(openEventChecker);
         verify(storeMapper, never()).softDelete(anyLong());
     }
 
     @Test
-    @DisplayName("동시에 삭제되어 0건이 삭제되면 STORE_NOT_FOUND 예외가 발생한다")
-    void deleteDeletedConcurrently() {
-        given(storeMapper.findById(STORE_ID)).willReturn(Optional.of(ownedStore()));
-        given(storeMapper.softDelete(STORE_ID)).willReturn(0);
+    @DisplayName("없거나 이미 삭제된 상점이면 STORE_NOT_FOUND")
+    void deleteNotFound() {
+        given(storeMapper.findByIdForUpdate(STORE_ID)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> storeService.delete(OWNER_ID, STORE_ID))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(StoreErrorCode.STORE_NOT_FOUND);
+        verify(storeMapper, never()).softDelete(anyLong());
+    }
+
+    @Test
+    @DisplayName("재배정 마감 전 이벤트가 있으면 409 STORE_HAS_OPEN_EVENTS이고 삭제하지 않는다 (#65)")
+    void deleteBlockedByOpenEvents() {
+        given(storeMapper.findByIdForUpdate(STORE_ID)).willReturn(Optional.of(ownedStore()));
+        given(openEventChecker.hasOpenEvents(STORE_ID)).willReturn(true);
+
+        assertThatThrownBy(() -> storeService.delete(OWNER_ID, STORE_ID))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(StoreErrorCode.STORE_HAS_OPEN_EVENTS);
+        verify(storeMapper, never()).softDelete(anyLong());
+    }
+
+    @Test
+    @DisplayName("끝나지 않은 이벤트가 없으면 소프트 삭제한다")
+    void deleteSucceeds() {
+        given(storeMapper.findByIdForUpdate(STORE_ID)).willReturn(Optional.of(ownedStore()));
+        given(openEventChecker.hasOpenEvents(STORE_ID)).willReturn(false);
+        given(storeMapper.softDelete(STORE_ID)).willReturn(1);
+
+        assertThatCode(() -> storeService.delete(OWNER_ID, STORE_ID)).doesNotThrowAnyException();
+        verify(storeMapper).softDelete(STORE_ID);
+    }
+
+    @Test
+    @DisplayName("행을 잠근 뒤 삭제가 0건이면 정합성 오류로 본다")
+    void deleteMissUnderLockIsIntegrityError() {
+        given(storeMapper.findByIdForUpdate(STORE_ID)).willReturn(Optional.of(ownedStore()));
+        given(openEventChecker.hasOpenEvents(STORE_ID)).willReturn(false);
+        given(storeMapper.softDelete(STORE_ID)).willReturn(0);
+
+        assertThatThrownBy(() -> storeService.delete(OWNER_ID, STORE_ID))
+                .isInstanceOf(IllegalStateException.class);
     }
 }
