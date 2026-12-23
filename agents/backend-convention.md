@@ -7,7 +7,7 @@
 com.goingon.reketbackend
 ├── ReketBackendApplication.java     # JVM 기본 타임존 Asia/Seoul 설정
 ├── domain
-│   └── {도메인}                      # user, category, store, event, product, inventory, quota, order, waitlist, allocation, notification
+│   └── {도메인}                      # user, category, store, event, product, inventory, quota, order, waitlist, allocation, notification, admission, ai
 │       ├── controller                # {Domain}Controller
 │       ├── service                   # {Domain}Service(인터페이스) + {Domain}ServiceImpl(구현체) 같은 패키지
 │       ├── mapper                    # {Domain}Mapper (@Mapper 인터페이스)

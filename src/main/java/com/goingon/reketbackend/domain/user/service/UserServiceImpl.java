@@ -29,6 +29,7 @@ public class UserServiceImpl implements UserService {
 
     private final UserMapper userMapper;
     private final PasswordEncoder passwordEncoder;
+    private final LoginPasswordChecker loginPasswordChecker;
     private final JwtProvider jwtProvider;
     private final RefreshTokenStore refreshTokenStore;
     private final AccessTokenBlacklist accessTokenBlacklist;
@@ -62,14 +63,17 @@ public class UserServiceImpl implements UserService {
 
     /**
      * 이메일이 없을 때와 비밀번호가 틀릴 때 같은 에러를 반환해 가입 여부를 노출하지 않는다.
+     *
+     * <p>트랜잭션을 걸지 않는다. 사용자 조회 한 번이 끝나면 DB 커넥션을 바로 돌려주고, CPU를 많이 쓰는 BCrypt 비교와
+     * Refresh 토큰 저장(Redis)은 커넥션 없이 한다. 트랜잭션 안에서 하면 로그인이 몰릴 때 커넥션 풀이 고갈돼 503이 난다. (#117)
+     * 대신 BCrypt 비교는 {@link LoginPasswordChecker}로 동시 실행 수를 제한해 CPU를 다른 기능에 남긴다.
      */
     @Override
-    @Transactional(readOnly = true)
     public TokenResponse login(LoginRequest request) {
         User user = userMapper.findByEmail(request.email())
                 .orElseThrow(() -> new BusinessException(UserErrorCode.INVALID_CREDENTIALS));
 
-        if (!passwordEncoder.matches(request.password(), user.getPassword())) {
+        if (!loginPasswordChecker.matches(request.password(), user.getPassword())) {
             throw new BusinessException(UserErrorCode.INVALID_CREDENTIALS);
         }
 
@@ -79,9 +83,10 @@ public class UserServiceImpl implements UserService {
     /**
      * Refresh 토큰으로 Access·Refresh를 다시 발급한다.
      * 사용한 Refresh 토큰은 꺼내는 순간 삭제된다(rotation). 없거나 만료·이미 쓴 토큰이면 401.
+     *
+     * <p>로그인과 같은 이유로 트랜잭션을 걸지 않는다. DB는 사용자 존재 확인 한 번뿐이고, 나머지는 Redis 작업이다. (#117)
      */
     @Override
-    @Transactional(readOnly = true)
     public TokenResponse reissue(String refreshToken) {
         Long userId = refreshTokenStore.consume(refreshToken)
                 .orElseThrow(() -> new BusinessException(UserErrorCode.INVALID_REFRESH_TOKEN));

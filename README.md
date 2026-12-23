@@ -1,6 +1,6 @@
 # RE:KET Backend
 
-**여러 상품을 한 번에 주문하는 선착순 판매 서비스의 백엔드입니다.** 재고보다 많이 팔리지 않게 막고, 취소되거나 만료된 재고는 먼저 기다린 사람에게 자동으로 다시 배정합니다.
+**여러 상품을 한 번에 주문하는 선착순 판매 서비스의 백엔드입니다.** 재고보다 많이 팔리지 않게 막고, 취소되거나 만료된 재고는 먼저 기다린 사람에게 자동으로 다시 배정합니다. 판매자는 이벤트 소개글 초안을 AI로 만들 수 있습니다.
 
 - 서비스: https://reket.click
 - 프로젝트 소개: 조직 README
@@ -9,8 +9,8 @@
 |---|---|
 | 언어·프레임워크 | Java 21, Spring Boot 4, Spring Security(JWT), MyBatis |
 | 저장소 | MySQL 8.4, Redis 7.4 |
-| AI | SSAFY GMS(OpenAI Responses API), `gpt-6-luna` |
-| 테스트 | JUnit 5, Testcontainers |
+| AI | OpenAI Responses API(SSAFY GMS 경유), `gpt-6-luna` |
+| 테스트 | JUnit 5, Testcontainers, k6 |
 | 배포 | Docker Compose, GitHub Actions, AWS Lightsail |
 
 시간 기준은 Asia/Seoul(KST)입니다.
@@ -44,7 +44,8 @@ flowchart LR
     C --> N["web: Nginx + Vue"]
     N -->|"/api"| S["app: Spring Boot"]
     S --> M[("MySQL<br/>주문·재고·대기·배정")]
-    S --> R[("Redis<br/>접속 대기열·Refresh 토큰<br/>로그아웃·탈퇴 토큰 차단")]
+    S --> R[("Redis<br/>접속 대기열·Refresh 토큰<br/>로그아웃·탈퇴 토큰 차단<br/>AI 하루 사용 횟수")]
+    S -->|"소개글 초안 요청"| O["SSAFY GMS<br/>OpenAI 모델"]
 ```
 
 ## 핵심 문제와 해결
@@ -58,6 +59,7 @@ flowchart LR
 | 취소된 재고를 새 구매자가 가로챈다 | 취소 수량을 보류 재고로 옮긴 뒤 대기 순번대로 배정. 배정을 놓쳐도 스케줄러가 1분마다 보완 |
 | 배정된 것을 늦게 알면 3시간 기한을 놓친다 | 배정 알림을 실시간(SSE)으로 전송. 연결이 끊겨도 다시 연결하면 놓친 알림부터 전송 |
 | 판매 시작 순간 주문이 몰린다 | Redis 접속 대기열로 순서대로 입장 |
+| 재고 숫자가 실제 주문과 어긋나도 재고 표만 보면 모른다 | 매시간 재고·한도를 주문·배정·대기와 비교하는 배치가 어긋난 것을 찾아 로그로 알림 |
 | AI가 판매 숫자를 틀리게 말할 수 있다 | 판매율·금액은 서버가 계산해 넘기고 AI는 설명만 담당. 구매자 정보는 보내지 않음 |
 | AI 소개글 생성이 느리거나 실패하면 다른 기능까지 영향을 받는다 | 트랜잭션 밖에서 호출하고 초안만 응답. 저장은 기존 이벤트 API가 하므로 AI가 멈춰도 등록·수정은 정상 |
 
@@ -70,14 +72,16 @@ flowchart LR
 | 재고 10개에 서로 다른 100명이 동시에 주문 | 잠금이 없으면 100개 판매, 현재 코드는 **정확히 10개** | [#111](https://github.com/begoingto-seohee-deal/reket-backend/pull/111) |
 | 재고 차감 방식 3가지 비교 | 속도는 락의 종류보다 **재고 행을 잡고 있는 시간**이 결정 | [#114](https://github.com/begoingto-seohee-deal/reket-backend/pull/114) |
 | 품절이면 한도 확인을 생략 (재고 100개, 1,000명 동시 주문) | 모두 응답받는 시간 **44~61% 단축**, 초과 판매 0건 | [#119](https://github.com/begoingto-seohee-deal/reket-backend/pull/119) |
+| 미리 로그인한 1,000명이 판매 시작 순간 몰림 (재고 100개, 앱 1 vCPU 제한) | 1,000명 모두 줄 서기 성공, 재고 100개 모두 확정, 초과 판매 0건 | [#123](https://github.com/begoingto-seohee-deal/reket-backend/pull/123) |
+| 재고 10개에 주문 100개인 상태를 대사 배치로 검사 | 어긋난 상품을 찾아냄. 정상 데이터는 불일치 0건 | [#122](https://github.com/begoingto-seohee-deal/reket-backend/pull/122) |
 
-성능은 개발용 노트북에서 전후를 비교한 값이며 운영 서버의 성능이 아닙니다. 측정 조건과 제외한 회차, 남은 오류율은 각 PR에 있습니다.
+성능은 개발용 노트북에서 전후를 비교한 값이며 운영 서버의 성능이 아닙니다. 측정 조건과 제외한 회차, 남은 오류율은 각 PR에 있습니다. 부하 테스트 실행 방법은 [`load-test/README.md`](load-test/README.md)에 있습니다.
 
 ## 담당
 
 | 담당자 | 백엔드 영역 |
 |---|---|
-| 강예정 | 판매 이벤트, 상품, 재고, 구매 한도, 주문 |
+| 강예정 | 판매 이벤트, 상품, 재고, 구매 한도, 주문, 재고·한도 대사 배치, AI 소개글 |
 | 박서희 | 회원·인증, 상점, 상품 대기, 자동 재배정, 알림, 접속 대기열, 배포 |
 
 ## 로컬 개발 환경
@@ -90,7 +94,15 @@ cp .env.example .env
 
 - `.env`는 Git에 올리지 않습니다.
 - 로컬에서 이미 6379(Redis)나 3307(MySQL) 포트를 쓰고 있다면 `.env`의 `REDIS_PORT`, `DB_PORT`를 바꾸세요. 앱도 같은 값을 읽습니다.
-- AI 소개글과 판매 분석을 쓰려면 `OPENAI_API_KEY`에 SSAFY GMS 키를 넣으세요. 비워 두면 AI 기능만 503을 응답하고 나머지는 그대로 동작합니다. 두 기능을 합쳐 한 사람이 하루 10번까지 쓸 수 있습니다.
+- AI 소개글과 판매 분석은 아래 세 값을 씁니다. 두 기능을 합쳐 한 사람이 하루 10번까지 쓸 수 있고, 실패한 요청도 횟수에 포함됩니다.
+
+| 환경변수 | 필수 | 설명 |
+|---|---|---|
+| `OPENAI_API_KEY` | AI를 쓸 때만 | SSAFY GMS 키. 비워 두면 AI 기능만 503을 응답하고 나머지는 그대로 동작합니다 |
+| `OPENAI_BASE_URL` | 선택 | 기본값 `https://gms.ssafy.io/gmsapi/api.openai.com/v1` |
+| `OPENAI_MODEL` | 선택 | 기본값 `gpt-6-luna` |
+
+주소와 모델은 기본값을 쓰려면 `.env`에서 줄을 지우세요. `OPENAI_MODEL=`처럼 비워 두면 로컬에서는 빈 값이 그대로 쓰여 AI 호출이 실패합니다.
 
 ### 2. MySQL, Redis 실행
 
@@ -147,7 +159,7 @@ docker compose -f docker-compose-dev.yml down
 ### 서버 준비 (처음 한 번)
 
 - 서버 `~/reket/.env`에 운영 비밀값(DB·Redis 비밀번호, `JWT_SECRET`)과 `WEB_IMAGE`, `SITE_ADDRESS`를 둡니다. 항목은 `.env.example`을 참고하고, 레포에는 올리지 않습니다.
-- AI 소개글을 켜려면 같은 파일에 `OPENAI_API_KEY`를 추가하고 app을 다시 만듭니다. (`docker compose -f docker-compose-prod.yml up -d app`)
+- AI 소개글을 켜려면 같은 파일에 `OPENAI_API_KEY`를 추가하고 app을 다시 만듭니다. 주소와 모델은 바꿀 때만 넣습니다. (`docker compose -f docker-compose-prod.yml up -d app`)
 - 첫 배포 후에는 DB 비밀번호를 바꾸지 않습니다. MySQL 계정은 볼륨이 처음 만들어질 때만 `.env` 값으로 만들어집니다.
 - GHCR 패키지(reket-backend, reket-frontend)는 처음 push되면 비공개라 서버가 받지 못합니다. 조직 Packages에서 public으로 바꾼 뒤 실패한 deploy job을 다시 실행합니다.
 
