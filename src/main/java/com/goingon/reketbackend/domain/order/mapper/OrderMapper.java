@@ -62,4 +62,20 @@ public interface OrderMapper {
         @Param("request") OrderSearchRequest request,
         @Param("now") LocalDateTime now
     );
+
+    // 판매자용: 이벤트의 주문 (최신순). 소유자 확인은 Service에서 한다
+    List<Order> findByEventId(
+        @Param("eventId") Long eventId,
+        @Param("request") OrderSearchRequest request,
+        @Param("now") LocalDateTime now
+    );
+
+    long countByEventId(
+        @Param("eventId") Long eventId,
+        @Param("request") OrderSearchRequest request,
+        @Param("now") LocalDateTime now
+    );
+
+    // orderIds는 비어 있으면 안 된다
+    List<OrderItem> findItemsByOrderIds(@Param("orderIds") List<Long> orderIds);
 }

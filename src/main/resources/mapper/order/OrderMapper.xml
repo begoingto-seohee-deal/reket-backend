@@ -105,10 +105,7 @@
     </select>
 
     <!-- 만료 처리 전이라도 만료 시각이 지난 RESERVED는 EXPIRED로 취급한다 -->
-    <sql id="myOrderCondition">
-        FROM orders o
-        INNER JOIN sale_events e ON e.event_id = o.event_id
-        WHERE o.user_id = #{userId}
+    <sql id="statusCondition">
         <if test="request.status != null">
             <choose>
                 <when test="request.status.name() == 'RESERVED'">
@@ -122,6 +119,20 @@
                 </otherwise>
             </choose>
         </if>
+    </sql>
+
+    <sql id="myOrderCondition">
+        FROM orders o
+        INNER JOIN sale_events e ON e.event_id = o.event_id
+        WHERE o.user_id = #{userId}
+        <include refid="statusCondition"/>
+    </sql>
+
+    <sql id="eventOrderCondition">
+        FROM orders o
+        INNER JOIN sale_events e ON e.event_id = o.event_id
+        WHERE o.event_id = #{eventId}
+        <include refid="statusCondition"/>
     </sql>
 
     <select id="findMyOrders"
@@ -150,5 +161,27 @@
     <select id="countMyOrders" resultType="long">
         SELECT COUNT(*)
         <include refid="myOrderCondition"/>
+    </select>
+
+    <!-- idx_orders_event_created (event_id, created_at, order_id) -->
+    <select id="findByEventId" resultType="Order">
+        SELECT <include refid="orderColumns"/>
+        <include refid="eventOrderCondition"/>
+        ORDER BY o.created_at DESC, o.order_id DESC
+        LIMIT #{request.size}
+        OFFSET #{request.offset}
+    </select>
+
+    <select id="countByEventId" resultType="long">
+        SELECT COUNT(*)
+        <include refid="eventOrderCondition"/>
+    </select>
+
+    <select id="findItemsByOrderIds" resultType="OrderItem">
+        SELECT order_item_id, order_id, product_id, allocation_id, product_name, quantity, unit_price
+        FROM order_items
+        WHERE order_id IN
+        <foreach collection="orderIds" item="orderId" open="(" separator="," close=")">#{orderId}</foreach>
+        ORDER BY order_id ASC, product_id ASC
     </select>
 </mapper>

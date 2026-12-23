@@ -194,6 +194,7 @@ class AuthorizationMatrixTest {
                 Endpoint.of(HttpMethod.PATCH, "/api/v1/stores/" + storeId, storeBody()),
                 Endpoint.of(HttpMethod.POST, "/api/v1/events", eventBody()),
                 Endpoint.of(HttpMethod.PATCH, "/api/v1/events/" + eventId, "{\"title\":\"권한 수정\"}"),
+                Endpoint.of(HttpMethod.GET, "/api/v1/events/" + eventId + "/orders"),
                 Endpoint.of(HttpMethod.POST, "/api/v1/events/" + eventId + "/products", productBody()),
                 Endpoint.of(HttpMethod.PATCH, "/api/v1/products/" + productId, "{\"name\":\"권한 수정\"}"),
                 Endpoint.of(HttpMethod.GET, "/api/v1/events/" + eventId + "/products/stocks"),

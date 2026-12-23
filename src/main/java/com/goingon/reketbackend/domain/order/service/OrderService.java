@@ -5,6 +5,7 @@ import com.goingon.reketbackend.domain.order.dto.request.OrderSearchRequest;
 import com.goingon.reketbackend.domain.order.dto.response.CreateOrderResult;
 import com.goingon.reketbackend.domain.order.dto.response.OrderDetailResponse;
 import com.goingon.reketbackend.domain.order.dto.response.OrderSummaryResponse;
+import com.goingon.reketbackend.domain.order.dto.response.SellerOrderResponse;
 import com.goingon.reketbackend.global.response.PageResponse;
 
 import java.util.List;
@@ -29,4 +30,9 @@ public interface OrderService {
     OrderDetailResponse getOrder(Long userId, Long orderId);
 
     PageResponse<OrderSummaryResponse> getMyOrders(Long userId, OrderSearchRequest request);
+
+    /**
+     * 판매자용 이벤트 주문 목록. 이벤트가 속한 상점의 소유자만 조회할 수 있다.
+     */
+    PageResponse<SellerOrderResponse> getEventOrders(Long userId, Long eventId, OrderSearchRequest request);
 }
