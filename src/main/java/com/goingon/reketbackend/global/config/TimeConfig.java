@@ -15,8 +15,12 @@ public class TimeConfig {
 
     public static final ZoneId ZONE_ID = ZoneId.of("Asia/Seoul");
 
+    /**
+     * 마이크로초 단위로 자른 시스템 시계.
+     * 나노초까지 있는 시각을 DATETIME(6)에 넣으면 반올림되어, 저장 직후 응답한 시각과 다시 조회한 시각이 달라진다. (#52, #70)
+     */
     @Bean
     public Clock clock() {
-        return Clock.system(ZONE_ID);
+        return new MicrosecondClock(Clock.system(ZONE_ID));
     }
 }
