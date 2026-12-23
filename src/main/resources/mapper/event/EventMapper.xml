@@ -141,14 +141,14 @@
 
     </select>
 
-    <!-- 상점 삭제 차단용. 재배정 마감 정각부터는 끝난 이벤트로 본다 -->
+    <!-- 상점 삭제 차단용. openAfter = now - (배정 확정 3시간 + 10분). 재배정 마감 + 3시간 10분 정각부터 끝난 이벤트로 본다 -->
     <select id="existsOpenByStoreId" resultType="boolean">
         SELECT EXISTS (
             SELECT 1
             FROM sale_events
             WHERE store_id = #{storeId}
             AND is_deleted = FALSE
-            AND allocation_end_at &gt; #{now}
+            AND allocation_end_at &gt; #{openAfter}
         )
     </select>
 

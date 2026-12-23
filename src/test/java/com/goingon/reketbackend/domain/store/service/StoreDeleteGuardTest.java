@@ -96,10 +96,22 @@ class StoreDeleteGuardTest {
     }
 
     @Test
-    @DisplayName("모든 이벤트가 재배정 마감을 지났거나 삭제됐으면 상점을 삭제한다")
+    @DisplayName("재배정 마감이 지났어도 3시간 10분 안이면 409 (마감 직전 배정을 아직 확정할 수 있음, POL-END-007)")
+    void allocationGraceBlocksDelete() {
+        LocalDateTime now = LocalDateTime.now(clock);
+        insertEvent(now.minusDays(3), now.minusDays(2), now.minusDays(2), now.minusHours(1));   // 마감 1시간 지남
+
+        assertThatThrownBy(() -> storeService.delete(sellerId, storeId))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(StoreErrorCode.STORE_HAS_OPEN_EVENTS);
+        assertThat(isDeleted()).isFalse();
+    }
+
+    @Test
+    @DisplayName("모든 이벤트가 재배정 마감 + 3시간 10분을 지났거나 삭제됐으면 상점을 삭제한다")
     void finishedEventsAllowDelete() {
         LocalDateTime now = LocalDateTime.now(clock);
-        insertEvent(now.minusDays(5), now.minusDays(4), now.minusDays(4), now.minusDays(1));
+        insertEvent(now.minusDays(5), now.minusDays(4), now.minusDays(4), now.minusHours(3).minusMinutes(11));
         Long deletedEvent = insertEvent(now.plusDays(1), now.plusDays(2), now.plusDays(2), now.plusDays(3));
         jdbcTemplate.update("UPDATE sale_events SET is_deleted = TRUE WHERE event_id = ?", deletedEvent);
 

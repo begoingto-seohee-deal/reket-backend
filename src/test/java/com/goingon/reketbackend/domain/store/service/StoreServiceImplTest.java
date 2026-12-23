@@ -1,5 +1,6 @@
 package com.goingon.reketbackend.domain.store.service;
 
+import com.goingon.reketbackend.domain.allocation.entity.StockAllocation;
 import com.goingon.reketbackend.domain.category.exception.CategoryErrorCode;
 import com.goingon.reketbackend.domain.category.service.CategoryService;
 import com.goingon.reketbackend.domain.event.service.OpenEventChecker;
@@ -17,6 +18,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -180,5 +182,11 @@ class StoreServiceImplTest {
 
         assertThatThrownBy(() -> storeService.delete(OWNER_ID, STORE_ID))
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    @DisplayName("상점 삭제 여유 시간은 배정 확정 시간(3시간)보다 길다 (값이 바뀌어도 어긋나지 않게)")
+    void allocationGraceCoversHoldDuration() {
+        assertThat(OpenEventChecker.ALLOCATION_GRACE).isGreaterThan(StockAllocation.HOLD_DURATION);
     }
 }
