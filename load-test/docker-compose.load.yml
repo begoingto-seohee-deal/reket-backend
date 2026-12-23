@@ -1,0 +1,75 @@
+# 부하 테스트 전용 덮어쓰기 (#116). 운영 compose와 함께 쓴다. 실행은 load-test/lt.sh로 한다.
+#   docker compose -p reket-load -f docker-compose-prod.yml -f load-test/docker-compose.load.yml --env-file load-test/load.env ...
+# 경로는 첫 compose 파일(레포 루트) 기준이다.
+#
+# 운영 서버(Lightsail 4GB, 2 vCPU) 수준으로 CPU·메모리를 제한한다. 노트북 성능에 수치가 좌우되지 않고,
+# 운영에서 어디가 먼저 막힐지 미리 본다. (app·mysql·redis·web·caddy 합계 2 vCPU, 약 3GB)
+# 운영은 컨테이너끼리 2 vCPU를 나눠 쓰지만 compose로는 합계를 걸 수 없어 서비스별로 나눴다. 모든 API가 web·caddy를 지나므로 둘에도 여유를 둔다.
+# Prometheus·Grafana·k6는 측정 도구라 이 예산 밖에서 따로 돈다.
+services:
+  app:
+    environment:
+      # 운영 compose는 프론트 대기열 화면 전까지 false지만, 부하 테스트는 실제 주문 흐름(줄 서기 → 입장 → 주문)으로 잰다.
+      ADMISSION_ENABLED: "true"
+      # 로그인 비밀번호 비교 동시 실행 수 (#117). 값을 바꿔 가며 잰다: LOGIN_MAX_CONCURRENT=2 load-test/lt.sh up
+      LOGIN_MAX_CONCURRENT: ${LOGIN_MAX_CONCURRENT:-4}
+    cpus: 1.0
+    mem_limit: 1536m
+
+  mysql:
+    cpus: 0.5
+    mem_limit: 1024m
+
+  redis:
+    cpus: 0.1
+    mem_limit: 256m
+
+  web:
+    cpus: 0.2
+    mem_limit: 128m
+
+  caddy:
+    cpus: 0.2
+    mem_limit: 128m
+
+  # app 관리 포트(9090)의 Actuator 지표를 5초마다 모은다. 브라우저: http://localhost:9091
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    volumes:
+      - ./load-test/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:9091:9090"
+    depends_on:
+      - app
+
+  # 응답 시간·처리량·커넥션 풀·JVM 대시보드. 브라우저: http://localhost:3000 (로컬 전용이라 로그인 없이 연다)
+  grafana:
+    image: grafana/grafana:13.4.1
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    volumes:
+      - ./load-test/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./load-test/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - prometheus
+
+  # 필요할 때만 실행한다: lt.sh s1
+  k6:
+    image: grafana/k6:2.4.0
+    profiles: ["k6"]
+    environment:
+      # 사용자처럼 caddy(HTTPS 입구 자리)부터 지나가게 한다. 부하 테스트 환경은 SITE_ADDRESS=:80이라 HTTP로 받는다.
+      BASE_URL: http://caddy
+      K6_WEB_DASHBOARD: "true"
+      K6_WEB_DASHBOARD_PORT: "5665"
+    volumes:
+      - ./load-test/scenarios:/scenarios:ro
+      - ./load-test/results:/results
+    ports:
+      - "127.0.0.1:5665:5665"
+    depends_on:
+      - caddy
