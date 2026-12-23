@@ -1,0 +1,10 @@
+# 부하 테스트용 지표 수집 (#116). app의 관리 포트(9090)는 compose 내부 네트워크에서만 열린다.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: reket-app
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["app:9090"]

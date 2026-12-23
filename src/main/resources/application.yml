@@ -9,6 +9,10 @@ spring:
     init:
       mode: never
 
+  batch:
+    job:
+      enabled: false   # 앱이 켜질 때 Job을 자동 실행하지 않는다. 스케줄러가 실행한다 (#121)
+
   jackson:
     time-zone: Asia/Seoul
 
@@ -70,6 +74,8 @@ reket:
     retry-delay: PT1M        # 보류 재고 보완 배정 주기 (ISO-8601). 이벤트 유실·리스너 실패분을 메운다
     expire-delay: PT1M       # 3시간 지난 배정 만료 주기 (ISO-8601)
     close-delay: PT1M        # 재배정 마감 처리 주기 (ISO-8601)
+  reconciliation:
+    cron: "0 25 * * * *"     # 재고·한도 대사 시각. 판매가 주로 시작하는 정각·30분을 피해 매시 25분 (#121)
   # 로그인 비밀번호 비교 동시 실행 제한 (#117). BCrypt가 CPU를 다 써서 대기열·주문이 밀리지 않게 한다. k6 S1로 정한다
   auth:
     login:

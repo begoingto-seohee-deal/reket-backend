@@ -56,3 +56,8 @@ logs/
 
 ### Docker Local Override ###
 docker-compose.override.yml
+
+# 부하 테스트 (load-test/lt.sh): 로컬 비밀값과 실행 결과는 올리지 않는다
+/load-test/load.env
+/load-test/results/*
+!/load-test/results/.gitkeep
