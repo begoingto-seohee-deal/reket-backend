@@ -3,7 +3,11 @@
 // 로그인 방식(LOGIN_MODE, #117 리뷰)
 //   rush (기본): 오픈 직전 LOGIN_SPREAD_SEC 동안 로그인이 몰리고 바로 오픈한다. 로그인 제한이 주문을 지켜 주는지 본다.
 //   pre: 준비 단계에서 미리 로그인해 둔다(Refresh 토큰 7일이라 실제로 많을 경우). 오픈 순간 대기열·주문 성능만 본다.
-// 프론트(useAdmissionQueue)와 같게 3초마다 순번을 조회하고, 주문한 뒤에는 입장을 반납하지 않는다.
+// 프론트(useAdmissionQueue)와 같게 3초마다 순번을 조회한다.
+// 대기열 옵션(5.7.8, #129)
+//   QUEUE=on (기본): 줄 서기 → 입장 → 주문. QUEUE=skip: 줄을 서지 않고 바로 주문한다(앱의 ADMISSION_ENABLED=false와 함께 쓴다).
+//   LEAVE=1: 구매 확정이나 품절을 확인하면 화면을 떠나며 자리를 반납한다(합의: 구매를 마치고 떠날 때 반납).
+//            LEAVE=0(기본)은 반납하지 않아, 자리가 입장 유효 시간(5분) 동안 묶인다.
 // 정합성(초과 판매 0건 등)은 k6가 아니라 실행 뒤 verify.sql로 확인한다. (agents/testing-convention.md)
 import http from 'k6/http'
 import { check, sleep } from 'k6'
@@ -24,6 +28,8 @@ const PRELOGIN_BATCH = Number(__ENV.PRELOGIN_BATCH || 4)
 const POLL_INTERVAL_SEC = Number(__ENV.POLL_INTERVAL_SEC || 3)
 // 이만큼 기다려도 입장하지 못하면 포기한(이탈한) 사용자로 세고 대기열에서 나간다.
 const MAX_WAIT_SEC = Number(__ENV.MAX_WAIT_SEC || 360)
+const QUEUE = __ENV.QUEUE || 'on'
+const LEAVE = __ENV.LEAVE === '1'
 
 export const options = {
   scenarios: {
@@ -82,6 +88,7 @@ function preLogin() {
 
 export function setup() {
   if (!PASSWORD) throw new Error('PASSWORD가 없습니다. lt.sh s1이 load.env의 LOAD_USER_PASSWORD를 넘깁니다.')
+  if (QUEUE !== 'on' && QUEUE !== 'skip') throw new Error(`QUEUE는 on 또는 skip입니다: ${QUEUE}`)
   if (LOGIN_MODE === 'pre') {
     const tokens = preLogin()
     return { tokens, openAt: Date.now() + 5000 }
@@ -119,22 +126,30 @@ export default function (data) {
   if (untilOpen > 0) sleep(untilOpen / 1000)
   const startedAt = Date.now()
 
-  // 줄 서기 → 입장할 때까지 순번 조회
   const queueUrl = `${BASE_URL}/api/v1/events/${seed.eventId}/queue`
-  let res = http.post(queueUrl, null, { headers, tags: { name: 'queue_enter' } })
-  if (!check(res, { 'queue enter 200': (r) => r.status === 200 })) return
-  let status = body(res).data.status
-  while (status !== 'ADMITTED') {
-    if (Date.now() - startedAt > MAX_WAIT_SEC * 1000) {
-      queueGaveUp.add(1)
-      http.del(`${queueUrl}/me`, null, { headers, tags: { name: 'queue_leave' } })
-      return
+  const leaveQueue = () => http.del(`${queueUrl}/me`, null, { headers, tags: { name: 'queue_leave' } })
+  let res
+  if (QUEUE === 'on') {
+    // 줄 서기 → 입장할 때까지 순번 조회
+    res = http.post(queueUrl, null, { headers, tags: { name: 'queue_enter' } })
+    if (!check(res, { 'queue enter 200': (r) => r.status === 200 })) return
+    let status = body(res).data.status
+    while (status !== 'ADMITTED') {
+      if (Date.now() - startedAt > MAX_WAIT_SEC * 1000) {
+        queueGaveUp.add(1)
+        leaveQueue()
+        return
+      }
+      sleep(POLL_INTERVAL_SEC)
+      res = http.get(`${queueUrl}/me`, { headers, tags: { name: 'queue_poll' } })
+      if (res.status === 200) status = body(res).data.status
     }
-    sleep(POLL_INTERVAL_SEC)
-    res = http.get(`${queueUrl}/me`, { headers, tags: { name: 'queue_poll' } })
-    if (res.status === 200) status = body(res).data.status
+    admissionWaitMs.add(Date.now() - startedAt)
   }
-  admissionWaitMs.add(Date.now() - startedAt)
+  const finish = () => {
+    journeyMs.add(Date.now() - startedAt)
+    if (QUEUE === 'on' && LEAVE) leaveQueue()
+  }
 
   // 주문 → 구매 확정. 확보하지 못하면(품절) 200에 orderId가 없다.
   res = http.post(
@@ -142,11 +157,14 @@ export default function (data) {
     JSON.stringify({ items: [{ productId: seed.productId, quantity: QUANTITY }] }),
     { headers: { ...headers, 'Idempotency-Key': crypto.randomUUID() }, tags: { name: 'order_create' } },
   )
-  if (!check(res, { 'order create 2xx': (r) => r.status >= 200 && r.status < 300 })) return
+  if (!check(res, { 'order create 2xx': (r) => r.status >= 200 && r.status < 300 })) {
+    if (QUEUE === 'on' && LEAVE) leaveQueue()
+    return
+  }
   const order = body(res).data
   if (!order.orderId) {
     ordersSoldOut.add(1)
-    journeyMs.add(Date.now() - startedAt)
+    finish()
     return
   }
   ordersReserved.add(1)
@@ -156,5 +174,5 @@ export default function (data) {
     tags: { name: 'order_confirm' },
   })
   if (check(res, { 'order confirm 200': (r) => r.status === 200 })) ordersConfirmed.add(1)
-  journeyMs.add(Date.now() - startedAt)
+  finish()
 }
