@@ -28,6 +28,8 @@ import java.util.stream.LongStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 /**
  * 접속 대기열 동시 진입 (5.7 ①, #103). 실제 Redis(Testcontainers)에서 여러 스레드가 한꺼번에 줄을 선다.
@@ -94,6 +96,23 @@ class AdmissionConcurrencyTest {
         });
         assertThat(redisTemplate.opsForZSet().zCard(waitingKey())).isEqualTo(1);
         assertThat(redisTemplate.opsForValue().get(seqKey())).isEqualTo("1");
+    }
+
+    @Test
+    @DisplayName("판매 시작 정각처럼 저장된 판매 기간이 없을 때 100명이 동시에 줄을 서도 이벤트 조회(DB)는 한 번만 한다 (#104 리뷰)")
+    void salePeriodIsLoadedOnceUnderBurst() throws Exception {
+        Long burstEventId = EVENT_IDS.incrementAndGet();
+        LocalDateTime now = LocalDateTime.now(clock);
+        given(eventService.getEventDetail(burstEventId)).willAnswer(invocation -> {
+            Thread.sleep(50);   // DB 조회 시간. 그동안 다른 요청이 몰려온다
+            return EventDetailResponse.builder()
+                    .eventId(burstEventId).startAt(now.minusHours(1)).endAt(now.plusHours(1)).build();
+        });
+
+        List<AdmissionResponse> responses = runConcurrently(100, i -> admissionService.enter(burstEventId, 5_000L + i));
+
+        assertThat(responses).hasSize(100);
+        verify(eventService, times(1)).getEventDetail(burstEventId);
     }
 
     @FunctionalInterface

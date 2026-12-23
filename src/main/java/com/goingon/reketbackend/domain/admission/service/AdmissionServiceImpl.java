@@ -56,6 +56,7 @@ public class AdmissionServiceImpl implements AdmissionService {
         // 빈자리가 있을 수 있으면 바로 입장시킨다. 사람이 적을 때 입장 스케줄러(1초)를 기다리지 않게
         if (state.isWaiting() && state.rank() <= properties.maxAdmitted()) {
             admit(eventId, saleEndMillis, nowMillis);
+            // 그 사이 다른 탭에서 나가기를 누르면 줄에 없을 수 있다 (#106 리뷰)
             state = queueStore.status(eventId, userId, nowMillis);
         }
         return toResponse(state);
@@ -63,11 +64,7 @@ public class AdmissionServiceImpl implements AdmissionService {
 
     @Override
     public AdmissionResponse getMyStatus(Long eventId, Long userId) {
-        QueueState state = queueStore.status(eventId, userId, nowMillis());
-        if (!state.isWaiting() && !state.isAdmitted()) {
-            throw new BusinessException(AdmissionErrorCode.ADMISSION_NOT_ENTERED);
-        }
-        return toResponse(state);
+        return toResponse(queueStore.status(eventId, userId, nowMillis()));
     }
 
     @Override
@@ -103,20 +100,25 @@ public class AdmissionServiceImpl implements AdmissionService {
         }
     }
 
+    /**
+     * 판매 시작 정각처럼 아직 저장된 값이 없을 때 같은 이벤트 요청이 한꺼번에 와도 이벤트 조회(DB)는 한 번만 한다.
+     * computeIfAbsent는 같은 키의 계산을 한 스레드만 하고 나머지는 결과를 기다린다 (#104 리뷰).
+     * 판매 중이 아니면 저장하지 않으므로(null 반환) 조회한 값을 따로 받아 돌려준다.
+     */
     private SalePeriod salePeriod(Long eventId, LocalDateTime now) {
-        SalePeriod cached = onSalePeriods.get(eventId);
-        if (cached != null) {
-            if (!now.isBefore(cached.endAt())) {
-                onSalePeriods.remove(eventId);   // 끝난 이벤트는 더 들고 있을 필요가 없다
-            }
-            return cached;
+        SalePeriod[] loaded = new SalePeriod[1];
+        SalePeriod cached = onSalePeriods.computeIfAbsent(eventId, id -> {
+            EventDetailResponse event = eventService.getEventDetail(id);   // 없으면 404 EVENT_NOT_FOUND
+            loaded[0] = new SalePeriod(event.getStartAt(), event.getEndAt());
+            return loaded[0].contains(now) ? loaded[0] : null;
+        });
+        if (cached == null) {
+            return loaded[0];
         }
-        EventDetailResponse event = eventService.getEventDetail(eventId);   // 없으면 404 EVENT_NOT_FOUND
-        SalePeriod period = new SalePeriod(event.getStartAt(), event.getEndAt());
-        if (period.contains(now)) {
-            onSalePeriods.put(eventId, period);
+        if (!now.isBefore(cached.endAt())) {
+            onSalePeriods.remove(eventId);   // 끝난 이벤트는 더 들고 있을 필요가 없다
         }
-        return period;
+        return cached;
     }
 
     private long expireAt(long saleEndMillis) {
@@ -131,7 +133,11 @@ public class AdmissionServiceImpl implements AdmissionService {
         return clock.instant().toEpochMilli();
     }
 
+    /** 줄에도 입장 목록에도 없으면 404 ADMISSION_NOT_ENTERED (다시 줄을 서야 함) */
     private AdmissionResponse toResponse(QueueState state) {
+        if (!state.isWaiting() && !state.isAdmitted()) {
+            throw new BusinessException(AdmissionErrorCode.ADMISSION_NOT_ENTERED);
+        }
         if (state.isAdmitted()) {
             LocalDateTime admittedUntil =
                     LocalDateTime.ofInstant(Instant.ofEpochMilli(state.admittedUntilMillis()), clock.getZone());
