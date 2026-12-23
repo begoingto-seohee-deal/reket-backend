@@ -18,6 +18,7 @@ public class OpenEventCheckerImpl implements OpenEventChecker {
     @Override
     @Transactional(readOnly = true)
     public boolean hasOpenEvents(Long storeId) {
-        return eventMapper.existsOpenByStoreId(storeId, LocalDateTime.now(clock));
+        // allocation_end_at + 여유 > now  ⇔  allocation_end_at > now - 여유
+        return eventMapper.existsOpenByStoreId(storeId, LocalDateTime.now(clock).minus(ALLOCATION_GRACE));
     }
 }

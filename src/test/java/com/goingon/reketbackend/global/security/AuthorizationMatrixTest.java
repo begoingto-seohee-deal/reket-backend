@@ -196,6 +196,7 @@ class AuthorizationMatrixTest {
                 Endpoint.of(HttpMethod.PATCH, "/api/v1/events/" + eventId, "{\"title\":\"권한 수정\"}"),
                 Endpoint.of(HttpMethod.POST, "/api/v1/events/" + eventId + "/products", productBody()),
                 Endpoint.of(HttpMethod.PATCH, "/api/v1/products/" + productId, "{\"name\":\"권한 수정\"}"),
+                Endpoint.of(HttpMethod.GET, "/api/v1/events/" + eventId + "/products/stocks"),
                 // 삭제는 맨 뒤에, 하위 리소스부터 (앞에서 지우면 뒤 API가 권한 검사 전에 404가 난다)
                 Endpoint.of(HttpMethod.DELETE, "/api/v1/products/" + productId),
                 Endpoint.of(HttpMethod.DELETE, "/api/v1/events/" + eventId),
@@ -224,6 +225,8 @@ class AuthorizationMatrixTest {
         return List.of(
                 Endpoint.of(HttpMethod.GET, "/api/v1/users/me"),
                 Endpoint.of(HttpMethod.PATCH, "/api/v1/users/me", "{\"name\":\"권한\",\"phoneNumber\":\"010-1234-5678\"}"),
+                // 회원 탈퇴: 틀린 비밀번호라 실제로 탈퇴되지 않고 400 PASSWORD_MISMATCH (인증·인가는 통과)
+                Endpoint.of(HttpMethod.DELETE, "/api/v1/users/me", "{\"password\":\"Wrong-pass1!\"}"),
                 Endpoint.of(HttpMethod.POST, "/api/v1/stores", storeBody()),
                 Endpoint.of(HttpMethod.GET, "/api/v1/users/me/stores"),
                 Endpoint.of(HttpMethod.GET, "/api/v1/events/" + eventId + "/quotas/me"),
@@ -236,7 +239,9 @@ class AuthorizationMatrixTest {
                 Endpoint.of(HttpMethod.GET, "/api/v1/users/me/waitlists"),
                 Endpoint.of(HttpMethod.GET, "/api/v1/users/me/allocations"),
                 Endpoint.of(HttpMethod.GET, "/api/v1/users/me/notifications"),
-                Endpoint.of(HttpMethod.PATCH, "/api/v1/users/me/notifications/read-all")
+                Endpoint.of(HttpMethod.PATCH, "/api/v1/users/me/notifications/read-all"),
+                // SSE 구독: 유효한 토큰이면 비동기 응답이 시작된다(200). MockMvc는 스트림이 끝나길 기다리지 않는다
+                Endpoint.of(HttpMethod.GET, "/api/v1/users/me/notifications/stream")
         );
     }
 

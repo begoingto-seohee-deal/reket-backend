@@ -1,13 +1,17 @@
 package com.goingon.reketbackend.domain.user.service;
 
+import com.goingon.reketbackend.domain.allocation.service.AllocationService;
+import com.goingon.reketbackend.domain.store.service.StoreService;
 import com.goingon.reketbackend.domain.user.dto.request.LoginRequest;
 import com.goingon.reketbackend.domain.user.dto.request.SignUpRequest;
 import com.goingon.reketbackend.domain.user.dto.request.UpdateUserRequest;
+import com.goingon.reketbackend.domain.user.dto.request.WithdrawRequest;
 import com.goingon.reketbackend.domain.user.dto.response.TokenResponse;
 import com.goingon.reketbackend.domain.user.dto.response.UserResponse;
 import com.goingon.reketbackend.domain.user.entity.User;
 import com.goingon.reketbackend.domain.user.exception.UserErrorCode;
 import com.goingon.reketbackend.domain.user.mapper.UserMapper;
+import com.goingon.reketbackend.domain.waitlist.service.WaitlistService;
 import com.goingon.reketbackend.global.exception.BusinessException;
 import com.goingon.reketbackend.global.exception.CommonErrorCode;
 import com.goingon.reketbackend.global.security.jwt.AccessTokenBlacklist;
@@ -28,6 +32,9 @@ public class UserServiceImpl implements UserService {
     private final JwtProvider jwtProvider;
     private final RefreshTokenStore refreshTokenStore;
     private final AccessTokenBlacklist accessTokenBlacklist;
+    private final StoreService storeService;
+    private final WaitlistService waitlistService;
+    private final AllocationService allocationService;
 
     @Override
     @Transactional
@@ -118,6 +125,49 @@ public class UserServiceImpl implements UserService {
         }
 
         return UserResponse.from(user);
+    }
+
+    /**
+     * 사용자 행을 잠그고 비밀번호·진행 중인 것을 확인한 뒤 소프트 삭제한다.
+     * <ul>
+     *     <li>상점: 남아 있으면 판매자 화면·이벤트가 주인 없이 남는다 → 상점부터 삭제</li>
+     *     <li>미확정 배정: 재고를 잡고 있다 → 확정 또는 거절부터 (대기보다 먼저 확인)</li>
+     *     <li>진행 중 대기: 탈퇴한 사용자에게 재고가 배정되면 3시간 동안 묶여 다른 대기자가 손해 → 대기부터 취소</li>
+     *     <li>주문은 막지 않는다. 임시 확보 주문은 10분 뒤 자동 만료되고, 확정 주문은 구매 기록으로 남는다.</li>
+     * </ul>
+     * Redis 작업(이 기기 Refresh 삭제 → 사용자 전체 Access 토큰 차단)을 트랜잭션 안 마지막에 한다.
+     * Redis가 실패하면 탈퇴 전체가 롤백되어 "탈퇴했는데 다른 기기 토큰이 살아 있는" 상태가 생기지 않는다.
+     * 차단을 맨 마지막에 둬서, 차단이 남았는데 탈퇴는 롤백된 상태도 생기지 않는다.
+     */
+    @Override
+    @Transactional
+    public void withdraw(Long userId, WithdrawRequest request) {
+        User user = userMapper.findByIdForUpdate(userId)
+                .orElseThrow(() -> new BusinessException(CommonErrorCode.UNAUTHORIZED));
+        if (!passwordEncoder.matches(request.password(), user.getPassword())) {
+            throw new BusinessException(UserErrorCode.PASSWORD_MISMATCH);
+        }
+        if (storeService.hasStores(userId)) {
+            throw new BusinessException(UserErrorCode.WITHDRAWAL_STORE_EXISTS);
+        }
+        // 배정을 대기보다 먼저 본다. 전량 배정된 대기는 확정 전까지 ACTIVE(미배정 0)라, 대기를 먼저 보면
+        // "대기를 취소하라"고 안내하지만 그 대기는 취소할 수 없다(NO_REMAINING_QUANTITY). (PR #79 리뷰)
+        if (allocationService.hasReservedAllocation(userId)) {
+            throw new BusinessException(UserErrorCode.WITHDRAWAL_RESERVED_ALLOCATION);
+        }
+        if (waitlistService.hasActiveWaitlist(userId)) {
+            throw new BusinessException(UserErrorCode.WITHDRAWAL_ACTIVE_WAITLIST);
+        }
+
+        if (userMapper.softDelete(userId) != 1) {
+            throw new IllegalStateException("잠금 아래에서 탈퇴 처리가 0건입니다. userId=" + userId);
+        }
+        // Refresh 삭제를 먼저 한다. 사용자 차단을 먼저 하고 Refresh 삭제가 실패하면, 탈퇴는 롤백되는데
+        // 차단은 Redis에 남아 다시 로그인해도 30분 동안 막힌다. (PR #79 리뷰)
+        if (request.refreshToken() != null) {
+            refreshTokenStore.revoke(request.refreshToken());
+        }
+        accessTokenBlacklist.addUser(userId);
     }
 
     private TokenResponse issueTokens(Long userId) {

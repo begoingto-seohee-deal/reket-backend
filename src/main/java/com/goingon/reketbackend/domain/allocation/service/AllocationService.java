@@ -46,6 +46,11 @@ public interface AllocationService {
     List<Long> findExpiredAllocationIds(long afterAllocationId, int limit);
 
     /**
+     * 미확정(RESERVED) 배정이 있는지. 회원 탈퇴 전 확인용 (먼저 확정하거나 거절해야 한다).
+     */
+    boolean hasReservedAllocation(Long userId);
+
+    /**
      * 상품의 보류 재고(pending)를 대기 순번대로 배정한다.
      * 트랜잭션의 첫 SQL이 재고 잠금이어야 하므로, 이벤트 리스너·스케줄러처럼 새 트랜잭션에서 호출한다.
      */

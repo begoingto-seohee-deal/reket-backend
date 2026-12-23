@@ -8,6 +8,7 @@ import com.goingon.reketbackend.domain.product.dto.request.CreateProductRequest;
 import com.goingon.reketbackend.domain.product.dto.request.UpdateProductRequest;
 import com.goingon.reketbackend.domain.product.dto.response.ProductDetailResponse;
 import com.goingon.reketbackend.domain.product.dto.response.ProductListResponse;
+import com.goingon.reketbackend.domain.product.dto.response.ProductStockStatusResponse;
 import com.goingon.reketbackend.domain.product.entity.Product;
 import com.goingon.reketbackend.domain.product.exception.ProductErrorCode;
 import com.goingon.reketbackend.domain.product.mapper.ProductMapper;
@@ -95,6 +96,17 @@ public class ProductServiceImpl implements ProductService{
 
         // 이벤트별 상품 목록 조회
         return productMapper.findByEventId(eventId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ProductStockStatusResponse> getStockStatuses(Long userId, Long eventId) {
+
+        // 판매 이벤트 존재 여부 및 상점 소유권 검증
+        EventDetailResponse event = eventService.getEventDetail(eventId);
+        storeService.validateOwner(event.getStoreId(), userId);
+
+        return productMapper.findStockStatusesByEventId(eventId);
     }
 
     @Override
