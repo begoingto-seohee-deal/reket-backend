@@ -1,6 +1,7 @@
 package com.goingon.reketbackend.global.security;
 
 import com.goingon.reketbackend.TestcontainersConfiguration;
+import com.goingon.reketbackend.domain.ai.client.AiTextClient;
 import com.goingon.reketbackend.domain.allocation.service.AllocationService;
 import com.goingon.reketbackend.domain.order.dto.request.CreateOrderRequest;
 import com.goingon.reketbackend.domain.order.dto.request.OrderItemRequest;
@@ -27,6 +28,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,6 +41,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
 /**
@@ -105,6 +109,10 @@ class AuthorizationMatrixTest {
     private Long orderId;
     private Long notificationId;
 
+    /** 판매자용 AI API(#126, #128)가 외부 AI를 부르지 않게 한다. 주인 요청이 실제로 끝까지 통과하는지 보려고 글을 돌려준다 */
+    @MockitoBean
+    private AiTextClient aiTextClient;
+
     /** HTTP 메서드, 경로, 본문(없으면 null), Idempotency-Key 필요 여부 */
     private record Endpoint(HttpMethod method, String path, String body, boolean idempotencyKey) {
 
@@ -128,6 +136,7 @@ class AuthorizationMatrixTest {
 
     @BeforeEach
     void setUp() {
+        given(aiTextClient.generate(anyString(), anyString())).willReturn("AI가 만든 글");
         sellerA = createUser("seller-a");
         sellerB = createUser("seller-b");
         buyer = createUser("buyer");
@@ -198,6 +207,11 @@ class AuthorizationMatrixTest {
                 Endpoint.of(HttpMethod.POST, "/api/v1/events/" + eventId + "/products", productBody()),
                 Endpoint.of(HttpMethod.PATCH, "/api/v1/products/" + productId, "{\"name\":\"권한 수정\"}"),
                 Endpoint.of(HttpMethod.GET, "/api/v1/events/" + eventId + "/products/stocks"),
+                // 판매자용 AI (#126, #130): 상점·이벤트 주인만. AI는 mock이라 주인은 200
+                Endpoint.of(HttpMethod.POST, "/api/v1/ai/event-descriptions",
+                        "{\"storeId\":%d,\"title\":\"권한 소개글\",\"tone\":\"FRIENDLY\"}".formatted(storeId)),
+                Endpoint.of(HttpMethod.POST, "/api/v1/events/" + eventId + "/ai/analysis",
+                        "{\"question\":\"어떤 상품이 잘 팔렸나요?\"}"),
                 // 삭제는 맨 뒤에, 하위 리소스부터 (앞에서 지우면 뒤 API가 권한 검사 전에 404가 난다)
                 Endpoint.of(HttpMethod.DELETE, "/api/v1/products/" + productId),
                 Endpoint.of(HttpMethod.DELETE, "/api/v1/events/" + eventId),
