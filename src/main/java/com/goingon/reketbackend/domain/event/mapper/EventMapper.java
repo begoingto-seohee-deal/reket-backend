@@ -30,4 +30,7 @@ public interface EventMapper {
     long countEvents(@Param("request")EventSearchRequest request,
                      @Param("now")LocalDateTime now);
 
+    boolean existsOpenByStoreId(@Param("storeId") Long storeId,
+                                @Param("now") LocalDateTime now);
+
 }
