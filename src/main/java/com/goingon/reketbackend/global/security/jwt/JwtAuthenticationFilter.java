@@ -57,7 +57,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
      */
     private void authenticateIfNotBlacklisted(HttpServletRequest request, AccessTokenClaims claims) {
         try {
-            if (blacklist.contains(claims.tokenId())) {
+            if (blacklist.isBlocked(claims)) {
                 return;
             }
         } catch (DataAccessException e) {

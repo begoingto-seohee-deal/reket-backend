@@ -224,6 +224,8 @@ class AuthorizationMatrixTest {
         return List.of(
                 Endpoint.of(HttpMethod.GET, "/api/v1/users/me"),
                 Endpoint.of(HttpMethod.PATCH, "/api/v1/users/me", "{\"name\":\"권한\",\"phoneNumber\":\"010-1234-5678\"}"),
+                // 회원 탈퇴: 틀린 비밀번호라 실제로 탈퇴되지 않고 400 PASSWORD_MISMATCH (인증·인가는 통과)
+                Endpoint.of(HttpMethod.DELETE, "/api/v1/users/me", "{\"password\":\"Wrong-pass1!\"}"),
                 Endpoint.of(HttpMethod.POST, "/api/v1/stores", storeBody()),
                 Endpoint.of(HttpMethod.GET, "/api/v1/users/me/stores"),
                 Endpoint.of(HttpMethod.GET, "/api/v1/events/" + eventId + "/quotas/me"),

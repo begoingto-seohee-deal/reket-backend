@@ -68,7 +68,7 @@ class RedisUnavailableTest {
         userMapper.insert(user);
         bearer = "Bearer " + jwtProvider.createAccessToken(user.getUserId());
 
-        given(blacklist.contains(anyString())).willThrow(REDIS_DOWN);
+        given(blacklist.isBlocked(any())).willThrow(REDIS_DOWN);
         given(refreshTokenStore.issue(any())).willThrow(REDIS_DOWN);
         given(refreshTokenStore.consume(anyString())).willThrow(REDIS_DOWN);
     }
