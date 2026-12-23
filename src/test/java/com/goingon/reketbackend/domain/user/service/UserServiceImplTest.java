@@ -2,6 +2,7 @@ package com.goingon.reketbackend.domain.user.service;
 
 import com.goingon.reketbackend.domain.allocation.service.AllocationService;
 import com.goingon.reketbackend.domain.store.service.StoreService;
+import com.goingon.reketbackend.domain.user.config.LoginProperties;
 import com.goingon.reketbackend.domain.user.dto.request.LoginRequest;
 import com.goingon.reketbackend.domain.user.dto.request.SignUpRequest;
 import com.goingon.reketbackend.domain.user.dto.request.UpdateUserRequest;
@@ -18,18 +19,19 @@ import com.goingon.reketbackend.global.security.jwt.AccessTokenBlacklist;
 import com.goingon.reketbackend.global.security.jwt.AccessTokenClaims;
 import com.goingon.reketbackend.global.security.jwt.JwtProvider;
 import com.goingon.reketbackend.global.security.jwt.RefreshTokenStore;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.Duration;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -72,8 +74,16 @@ class UserServiceImplTest {
     @Mock
     private AllocationService allocationService;
 
-    @InjectMocks
     private UserServiceImpl userService;
+
+    // 로그인 비밀번호 비교기는 실제 객체로 둔다. 비교 결과는 위의 passwordEncoder mock이 정한다. (#117)
+    @BeforeEach
+    void setUp() {
+        LoginPasswordChecker loginPasswordChecker =
+                new LoginPasswordChecker(passwordEncoder, new LoginProperties(4, Duration.ofSeconds(2)));
+        userService = new UserServiceImpl(userMapper, passwordEncoder, loginPasswordChecker, jwtProvider,
+                refreshTokenStore, accessTokenBlacklist, storeService, waitlistService, allocationService);
+    }
 
     @Test
     @DisplayName("회원가입 시 비밀번호를 해싱해 저장하고 사용자 정보를 반환한다")
