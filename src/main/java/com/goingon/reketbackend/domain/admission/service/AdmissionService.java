@@ -25,6 +25,13 @@ public interface AdmissionService {
     void leave(Long eventId, Long userId);
 
     /**
+     * 주문 생성 전에 입장을 확인한다 (5.7.5). 입장하지 않았거나 입장 만료 시각이 지났으면 403 ADMISSION_REQUIRED.
+     * 설정(reket.admission.enabled)이 꺼져 있으면 확인하지 않는다.
+     * Redis를 읽지 못하면 저장소 예외가 그대로 나가 503 SERVICE_UNAVAILABLE이 된다(fail-closed, 12/23 합의).
+     */
+    void validateAdmission(Long eventId, Long userId);
+
+    /**
      * 판매 중인 모든 이벤트에서 빈자리만큼 대기자를 입장시킨다 (입장 스케줄러, 5.7.4).
      * 만료된 입장은 정리하고(5.7.6), 오래 확인이 없던 대기자는 건너뛰고 줄에서 뺀다(5.7.7).
      */

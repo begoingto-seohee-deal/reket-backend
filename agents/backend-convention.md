@@ -22,8 +22,10 @@ com.goingon.reketbackend
 │   ├── time                          # 서버 기준 시각 API (GET /api/v1/time, Clock 기준, 화면 표시용)
 │   └── security                      # SecurityConfig, 인증/인가 실패 응답 처리, jwt(JwtProvider, JwtAuthenticationFilter)
 └── application
-    └── facade                        # 다중 도메인 조율. 패키지만 있음, 사용은 합의 후
+    └── facade                        # 다중 도메인 조율 (합의 후 추가). 예: OrderEntryFacade(입장 확인 → 주문 생성)
 ```
+
+- Facade 규칙 (2026-12-23 합의): 트랜잭션을 열지 않는다(각 Service가 자기 트랜잭션). 비즈니스 로직 없이 호출 순서만 조율한다. 앞 단계가 실패하면 다음 Service를 부르지 않는다. 컨트롤러는 그 API에서 Facade만 부른다. 새 Facade는 합의 후 추가한다.
 
 - Mapper XML: `src/main/resources/mapper/{도메인}/{Domain}Mapper.xml`. namespace는 `com.goingon.reketbackend.domain.{도메인}.mapper.{Domain}Mapper`.
 - 도메인 전용 scheduler/batch는 해당 도메인 하위에 둔다. 도메인 이벤트와 리스너도 해당 도메인의 `event` 패키지에 둔다. (예: inventory/event/StockReturnedEvent, allocation/event/StockReturnedEventListener)

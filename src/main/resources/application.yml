@@ -72,6 +72,7 @@ reket:
     close-delay: PT1M        # 재배정 마감 처리 주기 (ISO-8601)
   # 접속 대기열 (5.7). 시작값은 합의 5 제안값이고 k6 부하 테스트(5.7.8)로 조정한다
   admission:
+    enabled: ${ADMISSION_ENABLED:true}   # 주문 생성 때 입장 확인. 운영은 프론트 대기열 화면 전까지 false(docker-compose-prod.yml)
     admit-delay: PT1S        # 입장 스케줄러 주기 (ISO-8601)
     max-admitted: 100        # 이벤트당 동시 입장 인원
     admitted-ttl: PT5M       # 입장 유효 시간. 이 안에 주문을 만든다 (주문 10분 확정 기한과 별개)

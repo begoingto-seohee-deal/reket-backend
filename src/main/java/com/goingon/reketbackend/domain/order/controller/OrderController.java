@@ -1,5 +1,6 @@
 package com.goingon.reketbackend.domain.order.controller;
 
+import com.goingon.reketbackend.application.facade.OrderEntryFacade;
 import com.goingon.reketbackend.domain.order.dto.request.CreateOrderRequest;
 import com.goingon.reketbackend.domain.order.dto.request.OrderSearchRequest;
 import com.goingon.reketbackend.domain.order.dto.response.CreateOrderResponse;
@@ -34,6 +35,7 @@ public class OrderController {
     private static final int IDEMPOTENCY_KEY_MAX_LENGTH = 100; // orders.idempotency_key VARCHAR(100)
 
     private final OrderService orderService;
+    private final OrderEntryFacade orderEntryFacade;   // 주문 생성은 접속 대기열 입장 확인 후 (5.7, #110)
 
     /**
      * 주문을 만들면 201, 하나도 확보하지 못했거나 같은 Idempotency-Key 재요청이면 200.
@@ -46,7 +48,7 @@ public class OrderController {
             @Valid @RequestBody CreateOrderRequest request) {
         validateIdempotencyKey(idempotencyKey);
 
-        CreateOrderResult result = orderService.create(userId, eventId, request, idempotencyKey);
+        CreateOrderResult result = orderEntryFacade.create(userId, eventId, request, idempotencyKey);
         HttpStatus status = result.created() ? HttpStatus.CREATED : HttpStatus.OK;
         return ResponseEntity.status(status).body(ApiResponse.ok(result.order()));
     }
