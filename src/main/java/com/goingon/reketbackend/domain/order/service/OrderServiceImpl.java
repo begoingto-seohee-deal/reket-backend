@@ -94,7 +94,10 @@ public class OrderServiceImpl implements OrderService {
         }
         int[] remaining = new int[items.size()];
         for (int i = 0; i < items.size(); i++) {
-            remaining[i] = quotaService.lockAndGetRemaining(items.get(i).productId(), userId);
+            // 품절이면 확보할 수 없으니 한도를 보지 않는다(0으로 둔다). 재고를 잠근 채 한도 행을 만들고 커밋하지 않게 한다.
+            if (available[i] > 0) {
+                remaining[i] = quotaService.lockAndGetRemaining(items.get(i).productId(), userId);
+            }
         }
 
         // 4. 상품별 확보 수량 = min(요청, 판매 가능 재고, 잔여 한도) (추가 정책 12번: 초과분만 미확보)
