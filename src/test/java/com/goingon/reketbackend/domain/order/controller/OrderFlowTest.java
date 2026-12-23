@@ -130,6 +130,42 @@ class OrderFlowTest {
             .andExpect(jsonPath("$.data.items[0].unreservedReason").value("SOLD_OUT"));
 
         assertThat(orderCount()).isZero();
+        assertNoQuotaRow(blueberryId);
+    }
+
+    @Test
+    @DisplayName("주문 생성: 일부 상품만 품절이면 품절 상품은 한도 행을 만들지 않고, 나머지는 재고·한도 안에서 확보한다")
+    void createSkipsQuotaOnlyForSoldOutItem() throws Exception {
+        jdbc.update("UPDATE inventories SET available_stock = 0, confirmed_stock = 2 WHERE product_id = ?",
+            blueberryId);
+
+        create("key-1", item(blueberryId, 1), item(strawberryId, 4))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.data.totalPrice").value(3 * 1500))
+            .andExpect(jsonPath("$.data.items[0].reservedQuantity").value(0))
+            .andExpect(jsonPath("$.data.items[0].unreservedReason").value("SOLD_OUT"))
+            .andExpect(jsonPath("$.data.items[1].reservedQuantity").value(3))
+            .andExpect(jsonPath("$.data.items[1].unreservedReason").value("LIMIT_EXCEEDED"));
+
+        assertNoQuotaRow(blueberryId);
+        assertHeld(strawberryId, 3);
+    }
+
+    @Test
+    @DisplayName("주문 생성: 품절로 끝난 뒤에도 같은 상품에 대기 신청할 수 있다")
+    void canJoinWaitlistAfterSoldOut() throws Exception {
+        jdbc.update("UPDATE inventories SET available_stock = 0, confirmed_stock = 2 WHERE product_id = ?",
+            blueberryId);
+        create("key-1", item(blueberryId, 1)).andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/waitlists").header("Authorization", bearer)
+                .header("Idempotency-Key", "wait-1").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"productId\":%d,\"quantity\":1}".formatted(blueberryId)))
+            .andExpect(status().isCreated());
+
+        assertThat(jdbc.queryForObject(
+            "SELECT waiting_quantity FROM user_product_quotas WHERE product_id = ? AND user_id = ?",
+            Integer.class, blueberryId, userId)).isEqualTo(1);
     }
 
     @Test
@@ -471,6 +507,11 @@ class OrderFlowTest {
             (rs, row) -> List.of(rs.getInt(1), rs.getInt(2), rs.getInt(3), rs.getInt(4), rs.getInt(5)), productId);
         assertThat(actual.subList(0, 4)).containsExactly(available, hold, confirmed, pending);
         assertThat(actual.get(4)).isEqualTo(available + hold + confirmed + pending);
+    }
+
+    private void assertNoQuotaRow(Long productId) {
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_product_quotas WHERE product_id = ? AND user_id = ?",
+            Integer.class, productId, userId)).isZero();
     }
 
     private void assertHeld(Long productId, int held) {
