@@ -9,6 +9,7 @@
 |---|---|
 | 언어·프레임워크 | Java 21, Spring Boot 4, Spring Security(JWT), MyBatis |
 | 저장소 | MySQL 8.4, Redis 7.4 |
+| AI | SSAFY GMS(OpenAI Responses API), `gpt-6-luna` |
 | 테스트 | JUnit 5, Testcontainers |
 | 배포 | Docker Compose, GitHub Actions, AWS Lightsail |
 
@@ -57,6 +58,7 @@ flowchart LR
 | 취소된 재고를 새 구매자가 가로챈다 | 취소 수량을 보류 재고로 옮긴 뒤 대기 순번대로 배정. 배정을 놓쳐도 스케줄러가 1분마다 보완 |
 | 배정된 것을 늦게 알면 3시간 기한을 놓친다 | 배정 알림을 실시간(SSE)으로 전송. 연결이 끊겨도 다시 연결하면 놓친 알림부터 전송 |
 | 판매 시작 순간 주문이 몰린다 | Redis 접속 대기열로 순서대로 입장 |
+| AI 소개글 생성이 느리거나 실패하면 다른 기능까지 영향을 받는다 | 트랜잭션 밖에서 호출하고 초안만 응답. 저장은 기존 이벤트 API가 하므로 AI가 멈춰도 등록·수정은 정상 |
 
 락 순서와 트랜잭션 범위는 [`agents/transaction-policy.md`](agents/transaction-policy.md), 상세 정책은 [`agents/business-policy.md`](agents/business-policy.md)에 있습니다.
 
@@ -87,6 +89,7 @@ cp .env.example .env
 
 - `.env`는 Git에 올리지 않습니다.
 - 로컬에서 이미 6379(Redis)나 3307(MySQL) 포트를 쓰고 있다면 `.env`의 `REDIS_PORT`, `DB_PORT`를 바꾸세요. 앱도 같은 값을 읽습니다.
+- AI 소개글을 쓰려면 `OPENAI_API_KEY`에 SSAFY GMS 키를 넣으세요. 비워 두면 AI 기능만 503을 응답하고 나머지는 그대로 동작합니다. 한 사람이 하루 10번까지 생성할 수 있습니다.
 
 ### 2. MySQL, Redis 실행
 
@@ -143,6 +146,7 @@ docker compose -f docker-compose-dev.yml down
 ### 서버 준비 (처음 한 번)
 
 - 서버 `~/reket/.env`에 운영 비밀값(DB·Redis 비밀번호, `JWT_SECRET`)과 `WEB_IMAGE`, `SITE_ADDRESS`를 둡니다. 항목은 `.env.example`을 참고하고, 레포에는 올리지 않습니다.
+- AI 소개글을 켜려면 같은 파일에 `OPENAI_API_KEY`를 추가하고 app을 다시 만듭니다. (`docker compose -f docker-compose-prod.yml up -d app`)
 - 첫 배포 후에는 DB 비밀번호를 바꾸지 않습니다. MySQL 계정은 볼륨이 처음 만들어질 때만 `.env` 값으로 만들어집니다.
 - GHCR 패키지(reket-backend, reket-frontend)는 처음 push되면 비공개라 서버가 받지 못합니다. 조직 Packages에서 public으로 바꾼 뒤 실패한 deploy job을 다시 실행합니다.
 
