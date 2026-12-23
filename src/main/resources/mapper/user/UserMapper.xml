@@ -50,6 +50,22 @@
         )
     </insert>
 
+    <select id="findByIdForUpdate"
+            resultType="User">
+        SELECT <include refid="userColumns"/>
+        FROM users
+        WHERE user_id = #{userId}
+        AND is_deleted = FALSE
+        FOR UPDATE
+    </select>
+
+    <update id="softDelete">
+        UPDATE users
+        SET is_deleted = TRUE
+        WHERE user_id = #{userId}
+        AND is_deleted = FALSE
+    </update>
+
     <update id="updateProfile">
         UPDATE users
         SET name = #{name},

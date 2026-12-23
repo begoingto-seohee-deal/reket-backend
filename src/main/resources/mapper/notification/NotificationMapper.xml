@@ -67,6 +67,17 @@
         WHERE user_id = #{userId}
     </select>
 
+    <!-- 놓친 알림이 limit보다 많을 때 최신 알림이 빠지지 않도록 최신순으로 자른다 -->
+    <select id="findLatestByUserIdAfter"
+            resultType="com.goingon.reketbackend.domain.notification.entity.Notification">
+        SELECT <include refid="columns"/>
+        FROM notifications
+        WHERE user_id = #{userId}
+        AND notification_id &gt; #{afterId}
+        ORDER BY notification_id DESC
+        LIMIT #{limit}
+    </select>
+
     <update id="markRead">
         UPDATE notifications
         SET read_at = #{readAt}
@@ -80,4 +91,13 @@
         WHERE user_id = #{userId}
         AND read_at IS NULL
     </update>
+
+    <!-- idx_notifications_user_read (user_id, read_at): 인덱스만 읽고 센다 -->
+    <select id="countUnreadByUserId"
+            resultType="long">
+        SELECT COUNT(*)
+        FROM notifications
+        WHERE user_id = #{userId}
+        AND read_at IS NULL
+    </select>
 </mapper>

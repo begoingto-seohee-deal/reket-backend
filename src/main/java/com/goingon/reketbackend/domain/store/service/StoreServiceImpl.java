@@ -120,11 +120,18 @@ public class StoreServiceImpl implements StoreService {
         }
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public boolean hasStores(Long userId) {
+        return !storeMapper.findAllByUserId(userId).isEmpty();
+    }
+
     /**
      * 이벤트·상품 쪽(A)에서 소유자를 확인할 때 쓴다. 상점 행을 공유 잠금으로 읽어, 확인한 트랜잭션이 끝날 때까지
      * 상점이 삭제되지 않게 한다(회의록 12/23 요청 2 합의). 상점을 삭제 중이면 기다렸다가 삭제된 상점이라 404가 된다.
      * <p>
-     * 호출자는 모두 쓰기 트랜잭션 안에서 부르며, 잠금을 그 트랜잭션 끝까지 유지하도록 readOnly 없이 참여한다.
+     * 호출자의 트랜잭션에 readOnly 없이 참여해 잠금을 그 트랜잭션 끝까지 유지한다. 호출자는 주로 쓰기 트랜잭션
+     * (이벤트·상품 등록·수정·삭제)이고, 읽기 전용 트랜잭션에서 불러도 동작한다(예: 판매자 재고 현황 조회, #87).
      * 잠금 순서: 호출자 잠금(이벤트·상품) → stores(FOR SHARE). 상점 배타 잠금(삭제)은 이벤트를 잠그지 않아 순환이 없다.
      */
     @Override
