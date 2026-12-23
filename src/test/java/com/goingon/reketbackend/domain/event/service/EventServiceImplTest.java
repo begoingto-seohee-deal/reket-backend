@@ -24,6 +24,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -179,11 +180,12 @@ class EventServiceImplTest {
         Long userId = 1L;
         Long storeId = 10L;
 
+        // 시작 시각 검사(현재 + 10분)는 통과하도록 고정 시계(START 20분 전) 이후 날짜를 쓴다
         LocalDateTime startAt =
-            LocalDateTime.of(2026, 12, 25, startHour, 0);
+            LocalDateTime.of(2030, 1, 1, startHour, 0);
 
         LocalDateTime endAt =
-            LocalDateTime.of(2026, 12, 25, endHour, 0);
+            LocalDateTime.of(2030, 1, 1, endHour, 0);
 
         CreateEventRequest request = new CreateEventRequest(
             storeId,
@@ -212,6 +214,51 @@ class EventServiceImplTest {
         verify(storeService).validateOwner(storeId, userId);
 
         // 잘못된 판매 기간이므로 이벤트 Mapper가 호출되지 않아야 한다.
+        verifyNoInteractions(eventMapper);
+    }
+
+    private CreateEventRequest createRequest(LocalDateTime startAt) {
+        return new CreateEventRequest(10L, "크리스마스 한정 딸기 모찌", "선착순 판매", null,
+            startAt, startAt.plusHours(1), startAt.plusHours(2), startAt.plusHours(3));
+    }
+
+    @Test
+    @DisplayName("등록: 판매 시작이 현재 + 9분이면 INVALID_EVENT_START_AT으로 거절하고 저장하지 않는다")
+    void createEvent_startTooEarly() {
+        LocalDateTime now = START.minusMinutes(20);
+        var request = createRequest(now.plusMinutes(9));
+
+        var error = assertThrows(BusinessException.class, () -> eventService.createEvent(1L, request));
+
+        assertEquals(EventErrorCode.INVALID_EVENT_START_AT, error.getErrorCode());
+        verify(storeService).validateOwner(10L, 1L);
+        verifyNoInteractions(eventMapper);
+    }
+
+    @ParameterizedTest(name = "현재 + {0}분")
+    @ValueSource(ints = {10, 11})
+    @DisplayName("등록: 판매 시작이 정확히 현재 + 10분이거나 그 이후면 등록한다")
+    void createEvent_startAtOrAfterLead(int leadMinutes) {
+        LocalDateTime now = START.minusMinutes(20);
+        var request = createRequest(now.plusMinutes(leadMinutes));
+        when(eventMapper.insert(any(SaleEvent.class))).thenReturn(1);
+
+        eventService.createEvent(1L, request);
+
+        verify(storeService).validateOwner(10L, 1L);
+        verify(eventMapper).insert(any(SaleEvent.class));
+    }
+
+    @Test
+    @DisplayName("등록: 시작 시각과 기간 순서가 모두 틀리면 시작 시각 오류를 먼저 알린다 (수정 API와 같은 순서)")
+    void createEvent_startCheckedBeforePeriod() {
+        LocalDateTime early = START.minusMinutes(20).plusMinutes(5);
+        var request = new CreateEventRequest(10L, "제목", null, null,
+            early, early.minusHours(1), early.plusHours(2), early.plusHours(3)); // 종료가 시작보다 이름
+
+        var error = assertThrows(BusinessException.class, () -> eventService.createEvent(1L, request));
+
+        assertEquals(EventErrorCode.INVALID_EVENT_START_AT, error.getErrorCode());
         verifyNoInteractions(eventMapper);
     }
 }

@@ -43,6 +43,10 @@ public class EventServiceImpl implements EventService {
         // 존재하지 않는 상점 → 404
         // 다른 사용자의 상점 → 403
         storeService.validateOwner(request.storeId(), userId);
+        // 2. 판매 시작 시각: 수정 API와 같은 기준(현재 + 10분). 시작 10분 전부터는 일정 수정·삭제가 막히고
+        //    상품은 시작 전에만 등록할 수 있어, 그보다 이르게 등록하면 상품도 일정도 바꿀 수 없는 이벤트가 된다.
+        validateStartAt(request.startAt(), earliestAllowedStart());
+        // 3. 판매 기간 순서: 시작 < 종료 <= 취소 기한 <= 재배정 마감
         validateEventPeriod(request.startAt(), request.endAt(), request.cancelDeadlineAt(), request.allocationEndAt());
         SaleEvent event = request.toEntity();
         eventMapper.insert(event);
@@ -117,8 +121,8 @@ public class EventServiceImpl implements EventService {
         if (event.getStartAt().isBefore(earliestStart)) {
             throw new BusinessException(EventErrorCode.EVENT_UPDATE_RESTRICTED);
         }
-        if (request.startAt() != null && request.startAt().isBefore(earliestStart)) {
-            throw new BusinessException(EventErrorCode.INVALID_EVENT_START_AT);
+        if (request.startAt() != null) {
+            validateStartAt(request.startAt(), earliestStart);
         }
         validateEventPeriod(
             requireNonNullElse(request.startAt(), event.getStartAt()),
@@ -126,6 +130,14 @@ public class EventServiceImpl implements EventService {
             requireNonNullElse(request.cancelDeadlineAt(), event.getCancelDeadlineAt()),
             requireNonNullElse(request.allocationEndAt(), event.getAllocationEndAt())
         );
+    }
+
+    // 등록·수정 공통: 새 판매 시작 시각은 현재 + 10분 이후 (정확히 10분 후 허용)
+    // 수정은 기존 시작 시각 검사와 같은 기준 시각을 쓰도록 호출하는 쪽에서 earliestStart를 넘긴다.
+    private void validateStartAt(LocalDateTime startAt, LocalDateTime earliestStart) {
+        if (startAt.isBefore(earliestStart)) {
+            throw new BusinessException(EventErrorCode.INVALID_EVENT_START_AT);
+        }
     }
 
     private void validateEventPeriod(LocalDateTime startAt, LocalDateTime endAt,
