@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<!--
+    저장된 수량(stored)과 원본 데이터에서 계산한 수량(actual)을 비교한다.
+    반드시 SQL 한 문장으로 읽는다. 나눠 읽으면 그 사이 커밋된 주문 때문에 정상 데이터도 달라 보인다.
+    UNION ALL로 모아 더하므로, 한쪽에만 데이터가 있어도(예: 주문은 있는데 한도 행이 없음) 찾아낸다.
+-->
+<mapper namespace="com.goingon.reketbackend.domain.inventory.mapper.ReconciliationMapper">
+
+    <sql id="productIdList">
+        <foreach collection="productIds" item="productId" open="(" separator="," close=")">#{productId}</foreach>
+    </sql>
+
+    <select id="findProductIds" resultType="Long">
+        SELECT product_id
+        FROM inventories
+        WHERE product_id > #{afterProductId}
+        ORDER BY product_id ASC
+        LIMIT #{limit}
+    </select>
+
+    <select id="findStockMismatches" resultType="com.goingon.reketbackend.domain.inventory.dto.StockMismatch">
+        SELECT
+            product_id,
+            SUM(stored_hold) AS stored_hold,
+            SUM(actual_hold) AS actual_hold,
+            SUM(stored_confirmed) AS stored_confirmed,
+            SUM(actual_confirmed) AS actual_confirmed
+        FROM (
+            SELECT
+                product_id,
+                hold_stock AS stored_hold, 0 AS actual_hold,
+                confirmed_stock AS stored_confirmed, 0 AS actual_confirmed
+            FROM inventories
+            WHERE product_id IN <include refid="productIdList"/>
+
+            UNION ALL
+            SELECT
+                oi.product_id,
+                0, IF(o.status = 'RESERVED', oi.quantity, 0),
+                0, IF(o.status = 'CONFIRMED', oi.quantity, 0)
+            FROM order_items oi
+            JOIN orders o ON o.order_id = oi.order_id
+            WHERE oi.product_id IN <include refid="productIdList"/>
+                AND o.status IN ('RESERVED', 'CONFIRMED')
+
+            UNION ALL
+            SELECT w.product_id, 0, a.quantity, 0, 0
+            FROM waitlists w
+            JOIN stock_allocations a ON a.waitlist_id = w.waitlist_id
+            WHERE w.product_id IN <include refid="productIdList"/>
+                AND a.status = 'RESERVED'
+        ) amounts
+        GROUP BY product_id
+        HAVING SUM(stored_hold) != SUM(actual_hold)
+            OR SUM(stored_confirmed) != SUM(actual_confirmed)
+        ORDER BY product_id ASC
+    </select>
+
+    <select id="findQuotaMismatches" resultType="com.goingon.reketbackend.domain.inventory.dto.QuotaMismatch">
+        SELECT
+            product_id,
+            user_id,
+            SUM(stored_held) AS stored_held,
+            SUM(actual_held) AS actual_held,
+            SUM(stored_confirmed) AS stored_confirmed,
+            SUM(actual_confirmed) AS actual_confirmed,
+            SUM(stored_waiting) AS stored_waiting,
+            SUM(actual_waiting) AS actual_waiting
+        FROM (
+            SELECT
+                product_id, user_id,
+                held_quantity AS stored_held, 0 AS actual_held,
+                confirmed_quantity AS stored_confirmed, 0 AS actual_confirmed,
+                waiting_quantity AS stored_waiting, 0 AS actual_waiting
+            FROM user_product_quotas
+            WHERE product_id IN <include refid="productIdList"/>
+
+            UNION ALL
+            SELECT
+                oi.product_id, o.user_id,
+                0, IF(o.status = 'RESERVED', oi.quantity, 0),
+                0, IF(o.status = 'CONFIRMED', oi.quantity, 0),
+                0, 0
+            FROM order_items oi
+            JOIN orders o ON o.order_id = oi.order_id
+            WHERE oi.product_id IN <include refid="productIdList"/>
+                AND o.status IN ('RESERVED', 'CONFIRMED')
+
+            UNION ALL
+            SELECT w.product_id, w.user_id, 0, a.quantity, 0, 0, 0, 0
+            FROM waitlists w
+            JOIN stock_allocations a ON a.waitlist_id = w.waitlist_id
+            WHERE w.product_id IN <include refid="productIdList"/>
+                AND a.status = 'RESERVED'
+
+            UNION ALL
+            SELECT product_id, user_id, 0, 0, 0, 0, 0, remaining_quantity
+            FROM waitlists
+            WHERE product_id IN <include refid="productIdList"/>
+                AND status = 'ACTIVE'
+        ) amounts
+        GROUP BY product_id, user_id
+        HAVING SUM(stored_held) != SUM(actual_held)
+            OR SUM(stored_confirmed) != SUM(actual_confirmed)
+            OR SUM(stored_waiting) != SUM(actual_waiting)
+        ORDER BY product_id ASC, user_id ASC
+    </select>
+</mapper>
