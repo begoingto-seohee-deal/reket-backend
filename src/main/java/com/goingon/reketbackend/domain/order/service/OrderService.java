@@ -7,6 +7,8 @@ import com.goingon.reketbackend.domain.order.dto.response.OrderDetailResponse;
 import com.goingon.reketbackend.domain.order.dto.response.OrderSummaryResponse;
 import com.goingon.reketbackend.global.response.PageResponse;
 
+import java.util.List;
+
 public interface OrderService {
 
     // 선착순 주문 생성 (상품별 부분 확보, 10분 임시 확보)
@@ -17,6 +19,12 @@ public interface OrderService {
 
     // 주문 전체 취소
     OrderDetailResponse cancel(Long userId, Long orderId);
+
+    // 만료 대상(RESERVED, expires_at <= now) 주문 ID. 스케줄러가 afterOrderId를 옮겨 가며 끝까지 조회한다
+    List<Long> findExpiredOrderIds(long afterOrderId, int limit);
+
+    // 주문 한 건 만료 (재고·한도 반환). 이미 처리됐거나 만료 전이면 아무것도 바꾸지 않고 false
+    boolean expire(Long orderId);
 
     OrderDetailResponse getOrder(Long userId, Long orderId);
 

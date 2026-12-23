@@ -41,6 +41,8 @@ jwt:
 reket:
   scheduling:
     enabled: true            # @Scheduled 실행 여부. 테스트에서는 false (src/test/resources/config/application.yml)
+  order:
+    expire-delay: PT1M       # 10분 지난 미확정 주문 만료 주기 (ISO-8601)
   allocation:
     retry-delay: PT1M        # 보류 재고 보완 배정 주기 (ISO-8601). 이벤트 유실·리스너 실패분을 메운다
     expire-delay: PT1M       # 3시간 지난 배정 만료 주기 (ISO-8601)

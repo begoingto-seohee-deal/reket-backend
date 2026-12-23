@@ -212,6 +212,10 @@ public abstract class InventoryQuotaFixture {
                 DELETE h FROM inventory_histories h JOIN products p USING (product_id) WHERE p.event_id = ?
                 """, eventId);
             jdbc.update("""
+                DELETE n FROM notifications n JOIN stock_allocations a USING (allocation_id)
+                JOIN waitlists w USING (waitlist_id) WHERE w.product_id = ?
+                """, productId);
+            jdbc.update("""
                 DELETE a FROM stock_allocations a JOIN waitlists w USING (waitlist_id)
                 WHERE w.product_id = ?
                 """, productId);
