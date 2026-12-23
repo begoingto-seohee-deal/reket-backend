@@ -231,6 +231,10 @@ class AuthorizationMatrixTest {
                 Endpoint.of(HttpMethod.POST, "/api/v1/stores", storeBody()),
                 Endpoint.of(HttpMethod.GET, "/api/v1/users/me/stores"),
                 Endpoint.of(HttpMethod.GET, "/api/v1/events/" + eventId + "/quotas/me"),
+                // 접속 대기열 (#103): 줄 서기 → 내 순번 → 나가기 순서 (줄에 없으면 내 순번이 404라서)
+                Endpoint.of(HttpMethod.POST, "/api/v1/events/" + eventId + "/queue"),
+                Endpoint.of(HttpMethod.GET, "/api/v1/events/" + eventId + "/queue/me"),
+                Endpoint.of(HttpMethod.DELETE, "/api/v1/events/" + eventId + "/queue/me"),
                 Endpoint.withKey(HttpMethod.POST, "/api/v1/events/" + eventId + "/orders",
                         "{\"items\":[{\"productId\":%d,\"quantity\":1}]}".formatted(productId)),
                 Endpoint.of(HttpMethod.GET, "/api/v1/orders"),
